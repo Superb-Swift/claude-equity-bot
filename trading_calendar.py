@@ -67,6 +67,13 @@ finding on 10-02 every day from now on. Recorded in
 `Phase3C_GapAmendment_ReturnRunbook_2026-10-06.md`. The realised gap is three
 sessions (10-01, 10-02, 10-05); the cohort list steps 09-30 -> 10-06.
 
+THIRD GAP (added 2026-11-23, BEFORE it): 2026-11-24 (Tue), 2026-11-25 (Wed)
+and 2026-11-27 (Fri, NYSE early close) are sessions on which the operator is
+away for Thanksgiving and the bot will not run. 2026-11-26 is the holiday,
+already produced by rule. The bot ran on 2026-11-23, so the cohort list steps
+11-23 -> 11-30. Pre-registered in
+`Phase4a_ThanksgivingGap_PreRegistration_2026-11-23.md`. No horizon moves.
+
 Advisory-only - no orders - not financial advice.
 """
 
@@ -102,6 +109,14 @@ BOT_ABSENT = {
     _dt.date(2026, 10, 2): ("AMENDMENT 2026-10-06 -- planned run missed (operator travelling); "
                             "recorded after the fact",
                             "Phase3C_GapAmendment_ReturnRunbook_2026-10-06.md"),
+    # Added 2026-11-23, BEFORE the sessions (operator away for Thanksgiving;
+    # the bot ran on 11-23 and runs next on 11-30). Not an amendment.
+    _dt.date(2026, 11, 24): ("operator away (Thanksgiving) -- no run",
+                             "Phase4a_ThanksgivingGap_PreRegistration_2026-11-23.md"),
+    _dt.date(2026, 11, 25): ("operator away (Thanksgiving) -- no run",
+                             "Phase4a_ThanksgivingGap_PreRegistration_2026-11-23.md"),
+    _dt.date(2026, 11, 27): ("operator away (Thanksgiving) -- no run; NYSE early close",
+                             "Phase4a_ThanksgivingGap_PreRegistration_2026-11-23.md"),
 }
 
 
@@ -333,6 +348,30 @@ def selftest(tracker: str | None = None) -> int:
         BOT_ABSENT[D(2026, 10, 2)] = _amend
     ok &= _check("NEGATIVE: without the amendment 10-02 is a MISSED RUN",
                  _neg2["missing"], [D(2026, 10, 2)])
+
+    # The THIRD pre-registered gap (2026-11-23): three sessions around the
+    # Thanksgiving holiday. Resolution dates land IN the gap and must not move.
+    ok &= _check("2026-11-24 IS a session (bot absent, market open)", is_trading_day(D(2026, 11, 24)), True)
+    ok &= _check("2026-11-25 IS a session (bot absent, market open)", is_trading_day(D(2026, 11, 25)), True)
+    ok &= _check("2026-11-26 Thanksgiving is NOT a session", is_trading_day(D(2026, 11, 26)), False)
+    ok &= _check("2026-11-27 IS a session (early close; bot absent)", is_trading_day(D(2026, 11, 27)), True)
+    ok &= _check("+5d from 2026-11-17 lands IN the gap", shift_sessions(D(2026, 11, 17), 5), D(2026, 11, 24))
+    ok &= _check("+5d from 2026-11-19 lands IN the gap (11-27)", shift_sessions(D(2026, 11, 19), 5), D(2026, 11, 27))
+    ok &= _check("+5d from 2026-11-23 crosses the gap = 2026-12-01", shift_sessions(D(2026, 11, 23), 5), D(2026, 12, 1))
+    ok &= _check("+10d from 2026-11-12 lands IN the gap (11-27)", shift_sessions(D(2026, 11, 12), 10), D(2026, 11, 27))
+    ok &= _check("+20d from 2026-10-28 lands IN the gap (11-25)", shift_sessions(D(2026, 10, 28), 20), D(2026, 11, 25))
+    _tg = [D(2026, 11, 19), D(2026, 11, 20), D(2026, 11, 23), D(2026, 11, 30)]
+    _rec3 = reconcile_against_cohorts(_tg)
+    ok &= _check("gap cohorts 11-23 -> 11-30: nothing unexplained", _rec3["missing"], [])
+    ok &= _check("...and all three sessions named as pre-registered",
+                 _rec3["absent_expected"], [D(2026, 11, 24), D(2026, 11, 25), D(2026, 11, 27)])
+    _saved3 = {d: BOT_ABSENT.pop(d) for d in (D(2026, 11, 24), D(2026, 11, 25), D(2026, 11, 27))}
+    try:
+        _neg3 = reconcile_against_cohorts(_tg)
+    finally:
+        BOT_ABSENT.update(_saved3)
+    ok &= _check("NEGATIVE: without the entries all three are MISSED RUNS",
+                 _neg3["missing"], [D(2026, 11, 24), D(2026, 11, 25), D(2026, 11, 27)])
 
     # The historical horizon mappings the record already relies on.
     ok &= _check("+5d from 2026-08-19 = 2026-08-26", shift_sessions(D(2026, 8, 19), 5), D(2026, 8, 26))
