@@ -53,6 +53,23 @@ BARS - fixed here on 2026-11-18, before the first run (DP-V10)
       missing    a name with no chain, or no usable volatility, is printed
                  with its reason and never filled.
 
+    AMENDED 2026-11-21 (F-13, DP-V18; delegated by Rob 2026-11-21 07:59 CT,
+    "apply the best-practice rulings"). A LIQUIDITY SCREEN on the quote behind
+    each vol. KRE's 11-19 term hump (80.8% at the 11-27 weekly) looked like a
+    stale or wide closing mark on a thin contract, and the file kept no quote to
+    check it with.
+      screen     at the ATM strike, a side is REFUSED when it has no bid (bid
+                 missing or <= 0), no ask or a crossed quote (ask < bid), or a
+                 spread wider than 50% of its mid ((ask - bid) / mid > 0.50).
+                 When both sides at that strike are refused, the EXPIRY is
+                 unusable and the read falls to the next expiry (never to an
+                 off-the-money strike). Bid, ask and open interest of the
+                 contracts used are stored. A contract with no bid/ask FIELDS
+                 cannot be screened: it is used and marked UNSCREENED, and SPY
+                 unscreened is a FINDING (the feed changed).
+      timing     the fetch time is compared with the 16:00 ET close; a read
+                 after it is marked CLOSING MARKS (F-13's run-time note).
+
     CAVEAT, printed on the card: risk-neutral valuation grows the asset at
     the risk-free rate, not its expected rate (Web 26B), so P is the market's
     PRICE of the move, not a real-world forecast. A normal understates fat
@@ -79,7 +96,7 @@ import time
 import corpfin as CF
 import trading_calendar as TC
 
-IV_VERSION = 1
+IV_VERSION = 2                      # 2026-11-21: F-13 quote screen (DP-V18)
 MARKET = "SPY"
 HORIZON_SESSIONS = 5
 BAND = 0.03
@@ -88,6 +105,8 @@ WINDOW_DAYS = 45
 STRIKE_COUNT = 8
 MAX_VOL_PCT = 500.0
 SPY_IV_RANGE = (0.05, 0.80)
+MAX_REL_SPREAD = 0.50               # F-13 (DP-V18): (ask - bid) / mid above this refuses a side
+CLOSE_ET = dt.time(16, 0)           # F-13: a fetch at or after this is CLOSING MARKS
 CALL_PAUSE_S = 0.35                 # Schwab allows 120 calls/minute; stay well under
 REFUSED = "tracker_with_registry.xlsx"
 
@@ -107,7 +126,9 @@ def bars():
             "window_days": WINDOW_DAYS, "strike_count": STRIKE_COUNT, "max_vol_pct": MAX_VOL_PCT,
             "spy_iv_range": list(SPY_IV_RANGE),
             "expiry_rule": "earliest expiry on or after shift_sessions(D, 5)",
-            "atm_rule": "strike nearest the underlying with a usable vol; mean of call and put"}
+            "atm_rule": "strike nearest the underlying with a usable vol; mean of call and put",
+            "screen": "a side with no bid, no ask, a crossed quote or (ask - bid)/mid > %.2f is refused; "
+                      "both refused -> the next expiry (DP-V18)" % MAX_REL_SPREAD}
 
 
 def _num(x):
@@ -118,9 +139,26 @@ def usable_vol(v):
     return _num(v) and 0 < v <= MAX_VOL_PCT
 
 
+def quote_check(c):
+    """F-13 (DP-V18): (ok, why) for one contract's quote. ok is None when the
+    contract carries no bid/ask fields at all (it cannot be screened)."""
+    b, a = (c or {}).get("bid"), (c or {}).get("ask")
+    if b is None and a is None:
+        return None, "no quote fields"
+    if not _num(b) or b <= 0:
+        return False, "no bid"
+    if not _num(a) or a < b:
+        return False, "no ask or a crossed quote"
+    rel = (a - b) / ((a + b) / 2.0)
+    if rel > MAX_REL_SPREAD:
+        return False, "spread %.0f%% of mid" % (100 * rel)
+    return True, None
+
+
 def chain_expiries(js):
-    """{expiry_date: {"dte": int, "strikes": {strike: [(side, vol_pct), ...]}}} and the
-    underlying price, from a Schwab chain. Unusable vols are dropped here."""
+    """{expiry_date: {"dte": int, "strikes": {strike: [(side, vol_pct, quote), ...]}}} and
+    the underlying price, from a Schwab chain. Unusable vols are dropped here; the
+    quote (bid, ask, open interest, screen verdict) rides along for the ATM screen."""
     js = js or {}
     und = js.get("underlyingPrice")
     if not _num(und) or und <= 0:
@@ -143,18 +181,31 @@ def chain_expiries(js):
                 for c in contracts or []:
                     v = (c or {}).get("volatility")
                     if usable_vol(v):
-                        e["strikes"].setdefault(kf, []).append((side, float(v)))
+                        qok, why = quote_check(c)
+                        q = {"bid": (c or {}).get("bid"), "ask": (c or {}).get("ask"),
+                             "oi": (c or {}).get("openInterest"), "ok": qok, "why": why}
+                        e["strikes"].setdefault(kf, []).append((side, float(v), q))
     return (und if _num(und) and und > 0 else None), out
 
 
 def atm_iv(expiry_rec, und):
-    """(iv fraction, strike, sides) at the strike nearest `und` with a usable vol, or None."""
+    """(iv fraction, strike, sides, quotes, screened) at the strike nearest `und`
+    with a usable vol, or None. F-13 (DP-V18): a side whose quote fails the
+    screen is refused; when every side at that strike is refused the result is
+    ('SCREENED', strike, [], [], screened) and the caller moves to the next expiry."""
     st = expiry_rec["strikes"]
     if not st or und is None:
         return None
     k = min(st, key=lambda s: (abs(s - und), s))
-    vols = [v for _side, v in st[k]]
-    return sum(vols) / len(vols) / 100.0, k, sorted({s for s, _v in st[k]})
+    keep = [(sd, v, q) for sd, v, q in st[k] if q["ok"] is not False]
+    screened = [{"side": sd, "why": q["why"], "bid": q["bid"], "ask": q["ask"]}
+                for sd, v, q in st[k] if q["ok"] is False]
+    if not keep:
+        return "SCREENED", k, [], [], screened
+    vols = [v for _sd, v, _q in keep]
+    quotes = [{"side": sd, "bid": q["bid"], "ask": q["ask"], "oi": q["oi"],
+               "screened": q["ok"] is not None} for sd, v, q in keep]
+    return sum(vols) / len(vols) / 100.0, k, sorted({sd for sd, _v, _q in keep}), quotes, screened
 
 
 def read_chain(js, date):
@@ -165,28 +216,39 @@ def read_chain(js, date):
     und, exps = chain_expiries(js)
     if und is None:
         return {"ok": False, "why": "no underlying price in the chain"}
-    per = []
+    per, screened_out = [], []
     for exp in sorted(exps):
         a = atm_iv(exps[exp], und)
         if a is None:
             continue
+        if a[0] == "SCREENED":
+            screened_out.append({"expiry": exp, "strike": a[1], "sides": a[4]})
+            continue
         per.append({"expiry": exp, "dte": exps[exp]["dte"],
                     "sessions": len(TC.sessions_between(date + dt.timedelta(days=1), exp)),
-                    "iv": a[0], "strike": a[1], "sides": a[2]})
-    if not per:
-        return {"ok": False, "why": "no usable volatility in the chain", "underlying": und}
+                    "iv": a[0], "strike": a[1], "sides": a[2], "quotes": a[3], "screened_sides": a[4],
+                    "unscreened": any(not q["screened"] for q in a[3])})
     target = TC.shift_sessions(date, HORIZON_SESSIONS)
+    if not per:
+        why = ("every expiry's ATM quote failed the liquidity screen (DP-V18)" if screened_out
+               else "no usable volatility in the chain")
+        return {"ok": False, "why": why, "underlying": und, "screened_out": screened_out}
     hz = [p for p in per if p["expiry"] >= target]
     if not hz:
-        return {"ok": False, "why": "no expiry on or after the +5 session (%s) in the chain" % target,
-                "underlying": und, "expiries": per}
+        return {"ok": False, "why": ("no expiry on or after the +5 session (%s) in the chain%s" % (
+                    target, " that passes the liquidity screen" if any(
+                        x["expiry"] >= target for x in screened_out) else "")),
+                "underlying": und, "expiries": per, "screened_out": screened_out}
     h = hz[0]
+    moved = [x["expiry"] for x in screened_out if target <= x["expiry"] < h["expiry"]]
     ref = min(per, key=lambda p: (abs(p["dte"] - REF_DTE), p["dte"]))
     s5 = CF.implied_move(h["iv"], HORIZON_SESSIONS)
     return {"ok": True, "why": None, "underlying": und, "target_session": target,
             "horizon": h, "ref30": ref, "sigma_5d": s5, "band_in_sigma": BAND / s5,
             "p_breach": CF.p_breach(h["iv"], HORIZON_SESSIONS, BAND),
-            "term_ratio": h["iv"] / ref["iv"] if ref["iv"] else None, "expiries": per}
+            "term_ratio": h["iv"] / ref["iv"] if ref["iv"] else None, "expiries": per,
+            "screened_out": screened_out, "horizon_moved_past": moved,
+            "unscreened": bool(h.get("unscreened"))}
 
 
 def fetch_chains(tickers, today, log):
@@ -226,13 +288,28 @@ def build(date, tickers, fetch_fn=None, log=print, now=None):
             names[t] = read_chain(chains.get(t), date)
     findings = []
     spy = names.get(MARKET) or {}
+    if spy.get("ok") and spy.get("unscreened"):
+        findings.append("feed: %s's ATM contracts carry no bid/ask fields, so the liquidity screen "
+                        "cannot run (DP-V18)" % MARKET)
     if not spy.get("ok"):
         findings.append("feed sanity: %s did not read (%s)" % (MARKET, spy.get("why")))
     elif not SPY_IV_RANGE[0] <= spy["horizon"]["iv"] <= SPY_IV_RANGE[1]:
         findings.append("feed sanity: %s horizon IV %.1f%% outside [%.0f%%, %.0f%%]" % (
             MARKET, 100 * spy["horizon"]["iv"], 100 * SPY_IV_RANGE[0], 100 * SPY_IV_RANGE[1]))
-    res = {"iv_version": IV_VERSION, "date": date, "fetched_at": (now or dt.datetime.now()).isoformat(
-        timespec="seconds"), "bars": bars(), "names": names, "findings": findings}
+    stamp = now or dt.datetime.now()
+    try:
+        et = (stamp if stamp.tzinfo else stamp.astimezone()).astimezone(_MARKET_TZ)
+        after_close = et.date() > date or (et.date() == date and et.time() >= CLOSE_ET)
+    except (ValueError, OSError, OverflowError):
+        after_close = None
+    screen = {"moved": sorted(t for t, x in names.items() if x.get("horizon_moved_past")),
+              "refused": sorted(t for t, x in names.items() if not x.get("ok") and x.get("screened_out")
+                                and "liquidity screen" in (x.get("why") or "")),
+              "unscreened": sorted(t for t, x in names.items() if x.get("ok") and x.get("unscreened")),
+              "expiries_out": sum(len(x.get("screened_out") or []) for x in names.values())}
+    res = {"iv_version": IV_VERSION, "date": date, "fetched_at": stamp.isoformat(timespec="seconds"),
+           "after_close": after_close, "screen": screen, "bars": bars(), "names": names,
+           "findings": findings}
     return res, findings
 
 
@@ -256,6 +333,11 @@ def render_md(res):
          "Fetched %s. Horizon expiry: the earliest on or after the +5 session. sigma 5d = IV x "
          "sqrt(5/252); P = 2(1 - N(3%% / sigma 5d)). Risk-neutral: the market's price of the move, "
          "not a real-world forecast (Web 26B)." % res["fetched_at"], "",
+         "Liquidity screen (DP-V18): %d expiry(ies) refused at the ATM strike; horizon moved to a later "
+         "expiry for %s; no read because of the screen: %s; unscreened (no quote fields): %s.%s" % (
+             res["screen"]["expiries_out"], ", ".join(res["screen"]["moved"]) or "none",
+             ", ".join(res["screen"]["refused"]) or "none", ", ".join(res["screen"]["unscreened"]) or "none",
+             " **Read after the 16:00 ET close: closing marks.**" if res.get("after_close") else ""), "",
          "| Name | Horizon expiry (sessions) | IV | ~30d expiry | IV | Term | 1 sigma 5d | +/-3% in sigma "
          "| P(\\|move\\| > 3%) | Note |",
          "|---|---|---:|---|---:|---:|---:|---:|---:|---|"]
@@ -316,16 +398,22 @@ def run(args, log=print, fetch_fn=None, today=None):
 
 
 # ============================================================================ selftest
-def _chain(und, exps, side_vols=None):
-    """A synthetic Schwab chain: exps = [(expiry date, dte, {strike: (call vol, put vol)})]."""
+def _chain(und, exps, side_vols=None, quotes=None, noquote=False):
+    """A synthetic Schwab chain: exps = [(expiry date, dte, {strike: (call vol, put vol)})].
+    Every contract carries a tight quote (bid 1.00, ask 1.10, open interest 500) unless
+    quotes[(expiry, strike, side)] = (bid, ask) overrides it, or noquote drops the fields."""
     js = {"underlyingPrice": und, "callExpDateMap": {}, "putExpDateMap": {}}
     for exp, dte, strikes in exps:
         key = "%s:%d" % (exp.isoformat(), dte)
         for k, (cv, pv) in strikes.items():
-            if cv is not None:
-                js["callExpDateMap"].setdefault(key, {})["%.1f" % k] = [{"volatility": cv}]
-            if pv is not None:
-                js["putExpDateMap"].setdefault(key, {})["%.1f" % k] = [{"volatility": pv}]
+            for side, v, m in (("call", cv, "callExpDateMap"), ("put", pv, "putExpDateMap")):
+                if v is None:
+                    continue
+                c = {"volatility": v}
+                if not noquote:
+                    b, a = (quotes or {}).get((exp, k, side), (1.00, 1.10))
+                    c.update(bid=b, ask=a, openInterest=500)
+                js[m].setdefault(key, {})["%.1f" % k] = [c]
     return js
 
 
@@ -378,6 +466,34 @@ def selftest():
        read_chain({"underlying": {"last": 100.0}, "callExpDateMap":
                    {"2026-11-27:9": {"100.0": [{"volatility": 20.0}]}}}, d0)["ok"])
 
+    # F-13 (DP-V18): the liquidity screen
+    kre = _chain(60.0, [(D(2026, 11, 27), 9, {60.0: (80.8, 80.8)}),
+                        (D(2026, 12, 4), 14, {60.0: (47.3, 47.3)}),
+                        (D(2026, 12, 18), 24, {60.0: (26.5, 26.5)})],
+                 quotes={(D(2026, 11, 27), 60.0, "call"): (0.05, 0.60), (D(2026, 11, 27), 60.0, "put"): (0.0, 0.40)})
+    rk = read_chain(kre, d0)
+    ok("F-13: a KRE-like weekly with a 169%-of-mid call spread and a no-bid put is refused; the read "
+       "falls to the NEXT expiry (12-04, 47.3%), never an off-the-money strike",
+       rk["ok"] and rk["horizon"]["expiry"] == D(2026, 12, 4) and abs(rk["horizon"]["iv"] - 0.473) < 1e-12
+       and rk["horizon_moved_past"] == [D(2026, 11, 27)] and len(rk["screened_out"]) == 1
+       and {x["why"] for x in rk["screened_out"][0]["sides"]} == {"no bid", "spread 169% of mid"})
+    one = _chain(100.0, [(D(2026, 11, 27), 9, {100.0: (40.0, 60.0)})],
+                 quotes={(D(2026, 11, 27), 100.0, "put"): (2.00, 3.50)})
+    r1 = read_chain(one, d0)
+    ok("F-13: one side refused (put spread 55% of mid) -> the call alone is read (40%); quotes stored",
+       r1["ok"] and abs(r1["horizon"]["iv"] - 0.40) < 1e-12 and r1["horizon"]["sides"] == ["call"]
+       and r1["horizon"]["quotes"][0]["bid"] == 1.00 and r1["horizon"]["quotes"][0]["oi"] == 500)
+    ok("F-13: a spread of exactly 50% of mid passes; a crossed quote is refused",
+       quote_check({"bid": 1.0, "ask": 5.0 / 3.0})[0] is True and quote_check({"bid": 1.0, "ask": 0.9})[0] is False
+       and quote_check({})[0] is None)
+    allbad = _chain(100.0, [(D(2026, 11, 27), 9, {100.0: (40.0, 41.0)})],
+                    quotes={(D(2026, 11, 27), 100.0, "call"): (0.0, 1.0), (D(2026, 11, 27), 100.0, "put"): (0.0, 1.0)})
+    rb = read_chain(allbad, d0)
+    ok("NEGATIVE F-13: every expiry refused -> no read, and the reason names the screen",
+       not rb["ok"] and "liquidity screen" in rb["why"])
+    rn = read_chain(_chain(100.0, [(D(2026, 11, 27), 9, {100.0: (40.0, 42.0)})], noquote=True), d0)
+    ok("F-13: a chain with no bid/ask fields is read but marked UNSCREENED", rn["ok"] and rn["unscreened"])
+
     def fake(chains, errors=None):
         def f(want, date, log):
             return {t: chains.get(t) for t in want}, dict(errors or {})
@@ -395,6 +511,19 @@ def selftest():
     bad_spy = _chain(600.0, [(D(2026, 11, 27), 9, {600.0: (2.0, 2.0)})])
     _r, fnd3 = build(d0, [], fake({"SPY": bad_spy}), log=lambda *_: None)
     ok("NEGATIVE: SPY IV 2% (outside 5-80%) -> FINDING", len(fnd3) == 1 and "outside" in fnd3[0])
+    nq_spy = _chain(600.0, [(D(2026, 11, 27), 9, {600.0: (15.0, 16.0)})], noquote=True)
+    _r4, fnd4 = build(d0, [], fake({"SPY": nq_spy}), log=lambda *_: None)
+    ok("NEGATIVE F-13: SPY with no bid/ask fields -> FINDING (the screen cannot run)",
+       len(fnd4) == 1 and "no bid/ask fields" in fnd4[0])
+    _et = _MARKET_TZ
+    r_open, _f = build(d0, ["KRE"], fake({"SPY": good_spy, "KRE": kre}), log=lambda *_: None,
+                       now=dt.datetime(2026, 11, 18, 14, 30, tzinfo=_et))
+    r_shut, _f = build(d0, ["KRE"], fake({"SPY": good_spy, "KRE": kre}), log=lambda *_: None,
+                       now=dt.datetime(2026, 11, 18, 18, 3, tzinfo=_et))
+    ok("F-13: a read at 14:30 ET is live; at 18:03 ET it is CLOSING MARKS; the screen summary names KRE",
+       r_open["after_close"] is False and r_shut["after_close"] is True
+       and r_shut["screen"]["moved"] == ["KRE"] and r_shut["screen"]["expiries_out"] == 1
+       and "closing marks" in render_md(r_shut) and "closing marks" not in render_md(r_open))
 
     class A:
         date = None

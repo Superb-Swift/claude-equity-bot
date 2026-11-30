@@ -23,6 +23,12 @@ WHAT THIS IS NOT
     correct and get quoted as each other. This tool reports whether TODAY'S session
     qualifies as a material adverse move and defers the count, deliberately.
 
+AMENDED 2026-11-21 (F-11, DP-V19; delegated by Rob 2026-11-21 07:59 CT, "apply the
+    best-practice rulings"). Under the adverse-move roster, an OPEN GAP line for
+    HELD names: price at signal against the prior close. trail5d ends at that
+    close, so a gap at the open is not in it (UNH -5.7% on 11-18). Report only:
+    the damper and every count read trail5d, never this line.
+
 FORMULA CACHE
     Immune. Reads the log only; touches no workbook.
 
@@ -781,6 +787,47 @@ def reconcile(records):
     return checks, (len(disc), tracks_pre, tracks_post), _info_gap
 
 
+def held_open_gaps(records, theta):
+    """F-11 (DP-V19, 2026-11-21; delegated by Rob 2026-11-21 07:59 CT). REPORT ONLY.
+    trail5d ends at the PRIOR close (the H1 window holds completed sessions only,
+    since 2026-08-26), so a gap at the open on a held name is not in it: on 11-18
+    UNH opened -5.7% below its prior close and the adverse-move roster missed it.
+    For each HELD row: gap = price at signal / the prior close - 1. Returns
+    [(ticker, gap %, prior close, price at signal, trail5d)], worst first; a row
+    without a price or a close series is skipped. Reads no outcome; nothing
+    here reaches a gate, the damper or a count."""
+    out = []
+    for r in records:
+        if (r.get("held") or "").upper() != "HELD":
+            continue
+        px = r.get("px")
+        try:
+            prev = float(str(r.get("closes") or "").split(">")[-1])
+        except ValueError:
+            continue
+        if not isinstance(px, (int, float)) or isinstance(px, bool) or not px or prev <= 0:
+            continue
+        out.append((r["ticker"], 100.0 * (px / prev - 1.0), prev, float(px), r.get("trail")))
+    return sorted(out, key=lambda x: x[1])
+
+
+def gap_lines(records, theta):
+    """The F-11 block's lines (DP-V19), printed under the adverse-move roster."""
+    gaps = held_open_gaps(records, theta)
+    out = ["  OPEN GAP ON HELD NAMES (price at signal vs the prior close; F-11, report only)"]
+    big = [g for g in gaps if g[1] <= -theta]
+    for tk, gp, prev, px, tr in big:
+        out.append("  {:<5} gap {:>+7.2f}%  (prior close {:.2f} -> {:.2f} at signal)  trail5d {}{}".format(
+            tk, gp, prev, px, (fmt(tr, "+.2f") + "%") if tr is not None else "--",
+            "   NOT in the roster above (trail5d above -{:.1f}%)".format(theta)
+            if tr is None or tr > -theta else ""))
+    if not big:
+        out.append("  none at or below -{:.1f}% ({} held{})".format(
+            theta, len(gaps), "; largest gap {} {:+.2f}%".format(gaps[0][0], gaps[0][1]) if gaps else ""))
+    out.append("  Context only: the damper reads trail5d, not this line; no count reads it.")
+    return out
+
+
 def render(records, theta, theta_src, warnings, counterfactual, prior=None, faults=None):
     L = []
     add = L.append
@@ -887,6 +934,10 @@ def render(records, theta, theta_src, warnings, counterfactual, prior=None, faul
             "YES" if r["ticker"] in TRACERS else "no"))
     add("  Non-tracer rows are context only. The WS2 episode universe is WMT/GM")
     add("  by pre-registration; widening it is an amendment, not a reading.")
+    # F-11 (DP-V19): the gap at the open on HELD names, which trail5d cannot see
+    add("")
+    for line in gap_lines(records, theta):
+        add(line)
 
     # ---- optional counterfactual ----------------------------------------
     if counterfactual:
@@ -1369,6 +1420,25 @@ def selftest():
                         ["WARN"])
     finally:
         shutil.rmtree(d8, ignore_errors=True)
+
+    # F-11 (DP-V19): the open-gap line on held names
+    print("\nF-11 open gap on held names -- selftest")
+    _recs = [dict(ticker="UNH", held="HELD", px=331.0, closes="355.0>352.1>351.0", trail=-2.1),
+             dict(ticker="SCHD", held="HELD", px=27.9, closes="28.1>28.0", trail=-0.4),
+             dict(ticker="NVDA", held="SCOUT", px=150.0, closes="170.0>165.0", trail=-9.0),
+             dict(ticker="AAPL", held="HELD", px=None, closes="200.0", trail=1.0),
+             dict(ticker="XLU", held="HELD", px=70.0, closes=None, trail=None)]
+    g = held_open_gaps(_recs, 5.0)
+    ok &= _st_check("held names only, worst first; no price or no closes -> skipped",
+                    [x[0] for x in g], ["UNH", "SCHD"])
+    ok &= _st_check("UNH: 331 / 351 - 1 = -5.70% against the PRIOR close (the last in the series)",
+                    round(g[0][1], 2), -5.70)
+    txt = "\n".join(gap_lines(_recs, 5.0))
+    ok &= _st_check("the line prints and says the roster above did not catch it",
+                    ("UNH   gap   -5.70%" in txt and "NOT in the roster above" in txt), True)
+    ok &= _st_check("NEGATIVE: no gap at or below -5% -> 'none', with the largest gap named",
+                    "none at or below -5.0% (1 held; largest gap SCHD -0.36%)" in "\n".join(
+                        gap_lines([_recs[1]], 5.0)), True)
 
     print("\n{}\n".format("ALL PASS" if ok else "FAILURES PRESENT"))
     return 0 if ok else 1

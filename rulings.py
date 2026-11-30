@@ -1198,6 +1198,103 @@ RULINGS = {
               "still listed CBRS and the other 15 formerly held names, so the run that first "
               "shows them unheld fixes the date, not this ruling."),
     ),
+    # ADDED 2026-11-21: DP-V16 .. DP-V20. Rob, 2026-11-21 07:59 CT, verbatim: "For rulings
+    # F-14, F-12, F-13, F-11, and the guards, I want you to apply the best-practice rulings
+    # here. the valuation-model question ((a) 5-day calls vs (b) a long-horizon view) before
+    # V0/V1 is drafted, I choose the books recommendation and teachings of a long-horizon view."
+    "DP-V16": dict(
+        dp="DP-V16",
+        question=("F-14: the headline r (and 2e's spreads) read 'the latest observation dated "
+                  "before the session', but FRED posts each day's value the next afternoon, so "
+                  "the r depended on when value.bat ran and the ledger had up to one session of "
+                  "look-ahead"),
+        status=("RULED (DELEGATED, Claude, best practice: point in time) - (a) re-cut: the "
+                "latest observation RELEASED before the session (dated X, released the first "
+                "Fed business day after X; value_card.known_at_open), for the card, section 1, "
+                "every DP-V2 ledger date, cost_of_equity's rRF and every spread. Section 1 reads "
+                "yesterday's r from yesterday's snapshot, as recorded. The DP-V2 ledger is "
+                "rebuilt once (a dated re-cut)"),
+        open=False, ruled_on=dt.date(2026, 11, 21), effective=dt.date(2026, 11, 23),
+        doc="claude/Phase4a_Rulings_Delegated_2026-11-21.md",
+        bar=("rebuilt on 2026-11-21 from the device's own 11-20 inputs, before the rule went "
+             "live: the same 7 flip rows (FTI, MSFT) stand, none enters or leaves; across the "
+             "43 exhibit dates r moves -0.15 to +0.06 points (-0.07 to +0.01 on the 7 rows); "
+             "no class on the 11-20 card changes"),
+        note=("Why it is best practice: a backtest or a ledger may use only data that was "
+              "published before the decision it scores (vintage, not observation date). FRED's "
+              "fredgraph CSV carries no vintages, so the release day is computed: H.15 and the "
+              "ICE BofA series both reached the 11-20 18:21 fetch only through 11-19. A Fed "
+              "holiday on a trading day (Columbus Day, Veterans Day) holds the release a day. "
+              "Conservative where a series posts sooner. Against convenience: the ledger and "
+              "the card's r move."),
+    ),
+    "DP-V17": dict(
+        dp="DP-V17",
+        question=("F-12: panel 2f flagged 'a report inside the window: the IV carries it' for a "
+                  "report BEFORE the open on the session itself (WMT 11-19 bmo)"),
+        status=("RULED (DELEGATED, Claude, best practice: event timing against the capture) - "
+                "fix: a report on D before the open or during the session is out before the "
+                "capture (neither the IV nor the +5 window carries it); after the close on D, "
+                "or any day after D, is ahead of both; after the +5 close or the expiry close is "
+                "outside that window; no time given says so (value_card.report_timing)"),
+        open=False, ruled_on=dt.date(2026, 11, 21), effective=dt.date(2026, 11, 23),
+        doc="claude/Phase4a_Rulings_Delegated_2026-11-21.md",
+        bar="value_card selftest: WMT's own 11-19 case reads 'out before the capture'",
+        note=("Wording on panel 2f only: no number, class, gate or ledger reads the flag. "
+              "Neutral."),
+    ),
+    "DP-V18": dict(
+        dp="DP-V18",
+        question=("F-13: panel 2f had no liquidity screen; KRE's 11-19 term hump (80.8% at the "
+                  "11-27 weekly) looked like a stale or wide mark, and no quote was stored"),
+        status=("RULED (DELEGATED, Claude, best practice: option-quote hygiene) - screen: at the "
+                "ATM strike a side with no bid, no ask or a crossed quote, or (ask - bid) / mid "
+                "> 0.50, is refused; both sides refused -> the next expiry, never an off-the-"
+                "money strike; bid, ask and open interest stored; the count screened is printed; "
+                "a fetch after 16:00 ET is marked CLOSING MARKS; SPY without quote fields is a "
+                "FINDING"),
+        open=False, ruled_on=dt.date(2026, 11, 21), effective=dt.date(2026, 11, 23),
+        doc="claude/Phase4a_Rulings_Delegated_2026-11-21.md",
+        bar=("implied_vol selftest: a KRE-like weekly (169%-of-mid call, no-bid put) falls to the "
+             "next expiry; exactly 50% passes; every expiry refused -> no read with the reason"),
+        note=("Why it is best practice: research on option data drops zero-bid quotes and very "
+              "wide spreads before reading an implied vol, because the vendor's vol is "
+              "computed from a mid that may not be a price anyone could trade at. The 0.50 line "
+              "is the one put to Rob on 11-19; it is lenient on purpose (a weekly's spread is "
+              "wide by nature) and catches the gross case. Against convenience: fewer reads. "
+              "Run-time note kept: value.bat before 15:00 CT reads live marks."),
+    ),
+    "DP-V19": dict(
+        dp="DP-V19",
+        question=("F-11: the adverse-move roster reads trail5d, which ends at the prior close, so "
+                  "a gap at the open on a held name is not in it (UNH -5.7% on 11-18)"),
+        status=("RULED (DELEGATED, Claude, best practice: monitor at the latest price) - "
+                "signal_scan prints, under the roster, an OPEN GAP line for HELD names (price at "
+                "signal / prior close - 1) and says when the roster missed it. REPORT ONLY: the "
+                "damper and every count read trail5d"),
+        open=False, ruled_on=dt.date(2026, 11, 21), effective=dt.date(2026, 11, 23),
+        doc="claude/Phase4a_Rulings_Delegated_2026-11-21.md",
+        bar=("selftest on UNH's case (-5.70%); on the real logs it reproduces 11-18 UNH -5.71% "
+             "and also shows CBRS -6.59% that day, both missed by the roster"),
+        note=("Report-only so that no measured treatment moves mid-arm (the damper is part of "
+              "the D generation). Against convenience: more lines on a down day."),
+    ),
+    "DP-V20": dict(
+        dp="DP-V20",
+        question=("the valuation model's horizon: should the value card guide (a) the 5-day calls "
+                  "or (b) a long-horizon position view"),
+        status=("RULED (Rob) - (b) the long-horizon view, the textbook's. V0 (a blind, "
+                "pre-registered long-horizon prediction read at its horizon) and V1 (a "
+                "long-horizon position view for Rob's decisions) are DRAFTED for his ruling; "
+                "nothing is live. DP-V1 stands until V1 is ruled: nothing from the valuation "
+                "layer reaches the prompt, a gate or the risk engine. DP-V2 runs to its own "
+                "12-31 stop unchanged"),
+        open=False, ruled_on=dt.date(2026, 11, 21), effective=dt.date(2026, 11, 21),
+        doc="claude/V0V1_LongHorizonValuation_PreRegistration_DRAFT_2026-11-21.md",
+        bar="none yet: V0's bars are fixed in its own ruling, before its first formation",
+        note=("Rob, 2026-11-21 07:59 CT, verbatim: 'I choose the books recommendation and "
+              "teachings of a long-horizon view.'"),
+    ),
 }
 
 def status_of(key):

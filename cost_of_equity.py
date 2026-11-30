@@ -44,7 +44,12 @@ BARS - fixed here on 2026-11-18, before the first run (DP-V7)
                  not on or before it -- the yield known when the session opened,
                  one rule for the card and the rebuilt ledger. The first live
                  run read 11-16's 5.12% on 11-18, which the new rule also reads
-                 while 11-17's is unpublished. The series is cached in
+                 while 11-17's is unpublished.
+                 RE-CUT 2026-11-21 (F-14, DP-V16): the latest observation
+                 RELEASED before the session -- dated X, released on the first
+                 Fed business day after X (value_card.known_at_open). "Dated
+                 before" alone let an afternoon run read a yield published
+                 after the 09:30 signal; the card's r depended on run time. The series is cached in
                  valuation_cache\\dgs10.json; a failed fetch reads the cache
                  (a FINDING). The $TNX fallback is REMOVED: a live quote is not
                  a yield dated before the session.
@@ -52,7 +57,7 @@ BARS - fixed here on 2026-11-18, before the first run (DP-V7)
                  spreads on FRED, one series per rating band (value_card.
                  SPREAD_SERIES: AAA BAMLC0A1CAAA ... CCC BAMLH0A3HYC), cached in
                  valuation_cache\\spreads.json, read by the rRF rule (latest
-                 dated before the session). They feed panel 2e's r_d = rRF +
+                 released before the session, DP-V16). They feed panel 2e's r_d = rRF +
                  spread. A series that fails keeps its cached copy (FINDING);
                  no series -> no r_d, never the course's October-2016 table.
       CAPM r     rRF + adjusted beta x RPM, in percent.
@@ -527,7 +532,10 @@ def selftest():
            g["pct"] == 5.12 and g["date"] == "2026-11-16" and g["series_written"] and not g["cached"]
            and not g["stale"], str(g["pct"]))
         g = get_rrf(dt.date(2026, 11, 19), rr_root, lambda: csv_a)
-        ok("rRF on 11-19 is 11-18's 5.20%", g["pct"] == 5.20 and g["date"] == "2026-11-18")
+        ok("rRF on 11-19 is still 11-16's 5.12%: 11-18's posts on 11-19, after the signal (DP-V16)",
+           g["pct"] == 5.12 and g["date"] == "2026-11-16")
+        g = get_rrf(dt.date(2026, 11, 20), rr_root, lambda: csv_a)
+        ok("rRF on 11-20 is 11-18's 5.20% (released 11-19)", g["pct"] == 5.20 and g["date"] == "2026-11-18")
         g = get_rrf(dt.date(2026, 12, 2), rr_root, lambda: csv_a)
         ok("rRF: an observation 14 days old is STALE", g["stale"] and g["age_days"] == 14 and g["pct"] == 5.20)
 
@@ -624,7 +632,7 @@ def selftest():
             out[t] = []
         return None, out, errs
     def fake_spreads(sid):                    # never the network in a selftest
-        return "observation_date,%s\n2026-11-13,1.00\n2026-11-17,1.01\n2026-11-18,1.50\n" % sid
+        return "observation_date,%s\n2026-11-13,1.00\n2026-11-16,1.01\n2026-11-17,1.40\n2026-11-18,1.50\n" % sid
     root = tempfile.mkdtemp(prefix="coe_selftest_")
     try:
         os.makedirs(os.path.join(root, "logs"))
@@ -653,8 +661,9 @@ def selftest():
            all(k in j for k in ("rrf", "mkt_r_pct", "rpm_pct", "names")) and abs(j["mkt_r_pct"] - 10.12) < 1e-12
            and all(k in aaa for k in ("r_capm_pct", "r_ci_pct", "flags", "beta_adj", "beta_raw", "se", "r2", "n")))
         ok("e2e: today's run writes the cache", os.path.exists(cache_path(root)))
-        ok("e2e (step 3): every band's spread is the latest dated before 11-18 (1.01, not 11-18's 1.50)",
-           all(x["pct"] == 1.01 and x["date"] == "2026-11-17" for x in j["spreads"].values())
+        ok("e2e (step 3): every band's spread is the latest released before 11-18 (11-16's 1.01; not "
+           "11-17's 1.40, posted 11-18, nor 11-18's 1.50)",
+           all(x["pct"] == 1.01 and x["date"] == "2026-11-16" for x in j["spreads"].values())
            and len(j["spreads"]) == 7 and j["spreads"]["BBB"]["id"] == "BAMLC0A4CBBB")
 
         def half_down(sid):

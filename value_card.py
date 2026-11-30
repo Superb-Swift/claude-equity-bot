@@ -114,6 +114,23 @@ DP-V10, 2026-11-18 (Rob, 15:20 CT; FINC 5133 step 5; claude/DP-V10_Step5_Implied
     F-10 (same day): section 5 refuses a P/E below 1 (price and EPS on different share
     classes). Both are context: no class, gate, prompt or ledger reads them.
 
+DP-V16, 2026-11-21 (F-14; delegated by Rob 2026-11-21 07:59 CT, "apply the
+    best-practice rulings"): POINT IN TIME TO THE SIGNAL. The rRF and every
+    spread are the latest observation RELEASED before the session -- dated X,
+    released on the first Fed business day after X (known_at_open) -- not
+    merely dated before it. Section 1's line reads yesterday's r from
+    yesterday's snapshot, as recorded, with today's rule beside it when they
+    differ. The DP-V2 ledger is rebuilt once under the rule (a dated re-cut):
+    the same 7 rows stand and no row enters or leaves. Across the 43 exhibit
+    dates r moves -0.15 to +0.06 points (-0.07 to +0.01 on the 7 rows).
+
+DP-V17, 2026-11-21 (F-12; delegated the same message): PANEL 2f's REPORT FLAG
+    respects the capture. A report before the open (or during the session) on D
+    is already in the price, so neither the IV nor the +5 window carries it;
+    only an after-close report on D, or one after D, does. A report after the
+    +5 close or the expiry close is outside that window (report_timing). The
+    flag is wording only: no number, class or gate reads it.
+
 WHAT IT DOES NOT DO
     It reads no return, breach, hit or +Nd cell. It modifies no gate, admits
     and rejects nothing, touches no workbook, no prompt, no endpoint, no
@@ -397,15 +414,78 @@ def load_rrf_series(root):
     return dict(obs=obs, fetched=js.get("fetched"), source=js.get("source") or "FRED DGS10") if obs else None
 
 
+# AMENDED 2026-11-21 (F-14, DP-V16; delegated by Rob 2026-11-21 07:59 CT). POINT
+# IN TIME TO THE 09:30 CT SIGNAL. FRED's DGS10 (Board of Governors H.15) and the
+# ICE BofA spreads post each day's value on the NEXT business day, mid-afternoon
+# (on record: the 11-18 14:34 CT fetch ended at 11-16; the 11-20 18:21 fetch had
+# 11-19 for both). "Dated before the session" therefore read, on the morning of D,
+# a yield that was published that afternoon, and the card's r depended on when
+# value.bat ran. The rule now: an observation dated X is KNOWN at D's open only
+# if its release day -- the first Federal Reserve business day after X -- is
+# strictly before D. One rule for the card, section 1, every DP-V2 ledger date,
+# cost_of_equity.py's rRF and panel 2e's spreads. It is conservative where a
+# series posts sooner. A Fed holiday on which the stock market trades (Columbus
+# Day, Veterans Day) holds the release one more day, which "dated before the
+# previous session" alone would miss.
+
+def _fed_observed(d):
+    """5 U.S.C. 6103 observance: Saturday -> Friday, Sunday -> Monday."""
+    if d.weekday() == 5:
+        return d - dt.timedelta(days=1)
+    if d.weekday() == 6:
+        return d + dt.timedelta(days=1)
+    return d
+
+
+def _nth_wd(year, month, weekday, n):
+    """The n-th `weekday` (Mon=0) of the month; n = -1 is the last."""
+    if n > 0:
+        first = dt.date(year, month, 1)
+        return first + dt.timedelta(days=(weekday - first.weekday()) % 7 + 7 * (n - 1))
+    nxt = dt.date(year + (month == 12), month % 12 + 1, 1)
+    last = nxt - dt.timedelta(days=1)
+    return last - dt.timedelta(days=(last.weekday() - weekday) % 7)
+
+
+_FED_HOL = {}
+
+
+def fed_holidays(year):
+    """The eleven Federal holidays of `year`, as observed (and the observed
+    New Year's Day of `year` + 1 when it falls on 12-31)."""
+    if year not in _FED_HOL:
+        days = {_fed_observed(dt.date(year, 1, 1)), _nth_wd(year, 1, 0, 3), _nth_wd(year, 2, 0, 3),
+                _nth_wd(year, 5, 0, -1), _fed_observed(dt.date(year, 6, 19)),
+                _fed_observed(dt.date(year, 7, 4)), _nth_wd(year, 9, 0, 1), _nth_wd(year, 10, 0, 2),
+                _fed_observed(dt.date(year, 11, 11)), _nth_wd(year, 11, 3, 4),
+                _fed_observed(dt.date(year, 12, 25)), _fed_observed(dt.date(year + 1, 1, 1))}
+        _FED_HOL[year] = {x for x in days if x.year == year}
+    return _FED_HOL[year]
+
+
+def fed_release_day(od):
+    """The first Federal Reserve business day after the observation date `od`:
+    the day FRED posts `od`'s value."""
+    x = od + dt.timedelta(days=1)
+    while x.weekday() >= 5 or x in fed_holidays(x.year):
+        x += dt.timedelta(days=1)
+    return x
+
+
+def known_at_open(od, d):
+    """True when the observation dated `od` was published before session d opened."""
+    return fed_release_day(od) < d
+
+
 def rrf_before(series, d):
-    """(observation date, percent): the latest observation dated strictly
-    before d -- the yield known when d's session opened. None if there is none."""
+    """(observation date, percent): the latest observation KNOWN when d's
+    session opened (F-14 / DP-V16: released before d). None if there is none."""
     best = None
     for od, v in (series or {}).get("obs") or []:
-        if od < d:
-            best = (od, v)
-        else:
+        if od >= d:
             break
+        if known_at_open(od, d):
+            best = (od, v)
     return best
 
 
@@ -420,7 +500,8 @@ def load_spreads(root):
 
 
 def spread_before(spreads, band, d):
-    """(date, percent): the band's latest spread dated BEFORE d, the rRF rule."""
+    """(date, percent): the band's latest spread KNOWN at d's open -- the rRF
+    rule (F-14 / DP-V16: released before d)."""
     rows = (((spreads or {}).get("series") or {}).get(band) or {}).get("obs") or []
     best = None
     for od, v in rows:
@@ -428,7 +509,7 @@ def spread_before(spreads, band, d):
             od = dt.date.fromisoformat(od)
         except (TypeError, ValueError):
             continue
-        if od < d and (best is None or od > best[0]):
+        if od < d and known_at_open(od, d) and (best is None or od > best[0]):
             best = (od, float(v))
     return best
 
@@ -439,10 +520,29 @@ def headline_r(series, d):
     if got is None:
         return dict(r=None, rrf=None, rrf_date=None, age_days=None, stale=False,
                     why=("no %s: run cost_of_equity.py online once (DP-V8)" % RRF_SERIES if not series
-                         else "no 10-year yield dated before %s in %s" % (d, RRF_SERIES)))
+                         else "no 10-year yield released before %s in %s (DP-V16)" % (d, RRF_SERIES)))
     age = (d - got[0]).days
     return dict(r=got[1] + RPM_PCT, rrf=got[1], rrf_date=got[0], age_days=age,
                 stale=age > RRF_STALE_DAYS, why=None)
+
+
+def recorded_headline(root, d, series):
+    """F-14 display fix (DP-V16, 2026-11-21): the r the card dated `d` RECORDED,
+    read from its own snapshot (value_card_<d>.json, headline), never recomputed
+    from tonight's series. Falls back to headline_r under today's rule, marked
+    recomputed, when no snapshot carries one. Returns headline_r's dict plus
+    'source' ('snapshot' or 'recomputed') and 'now' (d's r under today's rule)."""
+    now = headline_r(series, d)
+    try:
+        with open(os.path.join(root, "value_card_%s.json" % d), encoding="utf-8") as fh:
+            h = (json.load(fh) or {}).get("headline") or {}
+        if isinstance(h.get("r"), (int, float)):
+            od = dt.date.fromisoformat(h["rrf_date"]) if h.get("rrf_date") else None
+            return dict(now, r=float(h["r"]), rrf=h.get("rrf"), rrf_date=od, source="snapshot",
+                        now=now["r"])
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return dict(now, source="recomputed", now=now["r"])
 
 
 # --------------------------------------------------------------------------- #
@@ -755,6 +855,51 @@ def book_free_pe(px, eps12, schwab_pe):
 ONE_SIGMA_TWO_TAIL = 0.3173
 
 
+def report_timing(date, rep_d, hour, h5, exp_d):
+    """F-12 (DP-V17, 2026-11-21): where a report falls against the capture and the
+    two windows. The signal and Px@signal are taken on D's morning and the chains
+    are read on D, so a report BEFORE THE OPEN on D (or during D's session) is
+    already in the price: neither the IV nor the +5 window carries it. Only an
+    after-close report on D, or any report after D, is ahead of both. A report
+    on the +5 session after its close, or on the expiry day after its close, is
+    outside that window. Finnhub's hour: 'bmo', 'amc', 'dmh' (during market
+    hours) or none. Returns dict(in_iv, in_band, note); True / False / None
+    (None = the time is not given and decides it)."""
+    hour = (hour or "").strip().lower()
+    tag = rep_d.strftime("%m-%d") + ((" " + hour) if hour else "")
+    if rep_d == date:
+        if hour == "amc":
+            return dict(in_iv=True, in_band=True,
+                        note="report %s inside the 5 sessions: the IV carries it" % tag)
+        if hour in ("bmo", "dmh"):
+            return dict(in_iv=False, in_band=False,
+                        note="report %s: out before the capture, so neither the IV nor the "
+                             "5-session window carries it" % tag)
+        return dict(in_iv=None, in_band=None,
+                    note="report %s (time not given) on the capture day: the IV may or may "
+                         "not carry it" % tag)
+    in_iv = rep_d < exp_d or hour in ("bmo", "dmh")
+    if rep_d == exp_d and not hour:
+        in_iv = None
+    if rep_d < h5 or (rep_d == h5 and hour in ("bmo", "dmh")):
+        in_band = True
+    elif rep_d == h5 and not hour:
+        in_band = None
+    else:
+        in_band = False
+    if in_iv is False:
+        note = "report %s: after the expiry close, so this IV does not carry it" % tag
+    elif in_band:
+        note = "report %s inside the 5 sessions: the IV carries it" % tag
+    elif in_band is None:
+        note = "report %s on the +5 session (time not given): the IV carries it" % tag
+    else:
+        note = "report %s after the 5 sessions, before expiry: the IV carries it" % tag
+    if in_iv is None:
+        note = "report %s on the expiry day (time not given): the IV may or may not carry it" % tag
+    return dict(in_iv=in_iv, in_band=in_band, note=note)
+
+
 def implied_rows(ivd, earn, on_card, date):
     """Panel 2f's rows from an implied_vol_<date>.json dict, sorted by P
     (highest first; no-reads last). None when the file is absent or is for
@@ -780,11 +925,10 @@ def implied_rows(ivd, earn, on_card, date):
             exp_d = dt.date.fromisoformat(r["expiry"][:10])
             if rep_d is not None and date <= rep_d <= exp_d:
                 import trading_calendar as _tc
-                inside = rep_d <= _tc.shift_sessions(date, 5)
+                tm = report_timing(date, rep_d, e.get("hour"), _tc.shift_sessions(date, 5), exp_d)
                 r["report"] = str(rep_d)
-                r["report_note"] = "report %s%s %s: the IV carries it" % (
-                    rep_d.strftime("%m-%d"), (" " + e["hour"]) if e.get("hour") else "",
-                    "inside the 5 sessions" if inside else "after the 5 sessions, before expiry")
+                r["report_in_window"] = tm["in_band"]
+                r["report_note"] = tm["note"]
         rows.append(r)
     rows.sort(key=lambda r: (not r["ok"], -(r["p"] or 0.0), r["ticker"]))
     return rows
@@ -905,7 +1049,7 @@ def capital_read(fu, px, cn, rrf_pct, spreads, d, mb=None, bank=False):
             if rrf_pct is not None:
                 out["r_d"] = rrf_pct + sb[1]
         else:
-            out["notes"].append("no %s spread dated before %s" % (out["band"], d))
+            out["notes"].append("no %s spread released before %s" % (out["band"], d))
     out["r_s"] = (cn or {}).get("r_capm_pct")
     out["tax"] = 0.0 if str(ro.get("tax_basis") or "").startswith("pass-through") else WACC_TAX
     if out["e_mkt"] and out["e_mkt"] > 0 and debt is not None and out["r_s"] is not None \
@@ -1177,7 +1321,8 @@ def build(date, root, log_path, quotes_path, tracker):
     earlier = sorted(d for d in exhibits if d < date)
     prev_date = earlier[-1] if earlier else None
     prev_raw, prev_blocked = parse_exhibit(exhibits[prev_date]) if prev_date else ({}, {})
-    hr_prev = headline_r(series, prev_date) if prev_date else None
+    # F-14 (DP-V16): yesterday's r as its card RECORDED it, not recomputed tonight
+    hr_prev = recorded_headline(root, prev_date, series) if prev_date else None
     prev_rec = rebase(prev_raw, basis, prev_date, strict=False, r=hr_prev["r"]) if prev_date else {}
     sig = parse_log(log_path)
     quotes = load_quotes(quotes_path)
@@ -1260,8 +1405,13 @@ def build(date, root, log_path, quotes_path, tracker):
     L.append("  " + rate_line)
     L.append("  " + basis_line)
     if prev_date and hr_prev and hr_prev["r"] is not None and r_head is not None:
-        L.append("  r %s on %s (10-yr dated %s) -> %s today (%+.2f points)" % (
-            fmt(hr_prev["r"], "{:.2f}%"), prev_date, hr_prev["rrf_date"], r_s, r_head - hr_prev["r"]))
+        _note = ""
+        if hr_prev["source"] != "snapshot":
+            _note = "   (recomputed: no snapshot for %s)" % prev_date
+        elif hr_prev["now"] is not None and abs(hr_prev["now"] - hr_prev["r"]) > 1e-9:
+            _note = "   (as recorded; %s under today's rule, DP-V16)" % fmt(hr_prev["now"], "{:.2f}%")
+        L.append("  r %s on %s (10-yr dated %s) -> %s today (%+.2f points)%s" % (
+            fmt(hr_prev["r"], "{:.2f}%"), prev_date, hr_prev["rrf_date"], r_s, r_head - hr_prev["r"], _note))
     changes = []
     if prev_date:
         for t in sorted(set(rec) | set(prev_rec)):
@@ -1605,7 +1755,7 @@ def build(date, root, log_path, quotes_path, tracker):
     L.append("      ROC: pretax EBIT / (debt + equity); D/C: debt / (debt + equity), book; band: the worse")
     L.append("      of the two against S&P's medians (Ch 5 s.45), 5y def its default rate (s.42). Book")
     L.append("      leverage misreads a negative-equity name (buybacks): its D/C runs past 100%.")
-    L.append("      r_d = rRF + the band's ICE BofA OAS (FRED, dated before the session). WACC = w_d r_d (1 -")
+    L.append("      r_d = rRF + the band's ICE BofA OAS (FRED, released before the session). WACC = w_d r_d (1 -")
     L.append("      25.5%) + w_s r_s at market weights, r_s = own r (2d). spread = ROIC - WACC; EVA = spread x")
     L.append("      average capital; growth adds value only if ROIC > hurdle = WACC/(1+WACC) (Ch 7 s.51).")
     L.append("      shares y/y = (1 + NI y/y)/(1 + EPS y/y) - 1: negative when buybacks lifted EPS.")
@@ -1625,7 +1775,18 @@ def build(date, root, log_path, quotes_path, tracker):
         L.append("      not available for %s (value.bat step 7d did not write implied_vol_%s.json%s)." % (
             date, date, "" if not ivd else "; the file is for %s" % ivd.get("date")))
     else:
-        L.append("      chains fetched %s. * = on the decision card above." % ivd.get("fetched_at"))
+        L.append("      chains fetched %s%s. * = on the decision card above." % (
+            ivd.get("fetched_at"), " -- AFTER THE CLOSE: closing marks (F-13)" if ivd.get("after_close") else ""))
+        _sc = ivd.get("screen")
+        if isinstance(_sc, dict):
+            L.append("      liquidity screen (DP-V18; a side with no bid or a spread over 50%% of mid is refused):"
+                     " %d expiry(ies) out; horizon moved later: %s; no read: %s%s." % (
+                         _sc.get("expiries_out") or 0, ", ".join(_sc.get("moved") or []) or "none",
+                         ", ".join(_sc.get("refused") or []) or "none",
+                         ("; UNSCREENED (no quote fields): " + ", ".join(_sc["unscreened"]))
+                         if _sc.get("unscreened") else ""))
+        else:
+            L.append("      liquidity screen: not in this file (implied_vol before DP-V18).")
         L.append("  %-5s %1s %-18s %6s %-11s %6s %5s %7s %7s %7s  %s" % (
             "tk", "", "horizon (sess)", "IV", "~30d", "IV", "term", "1sd 5d", "band/sd", "P>3%", "note"))
         for r in iv_rows:
@@ -1651,7 +1812,12 @@ def build(date, root, log_path, quotes_path, tracker):
                     sum(1 for r in okr if r["p"] > ONE_SIGMA_TWO_TAIL),
                     ", ".join(r["ticker"] for r in okr if r["p"] > ONE_SIGMA_TWO_TAIL) or "none"))
         L.append("      a report inside the window: %s." % (
-            ", ".join("%s %s" % (r["ticker"], r["report"][5:]) for r in okr if r["report"]) or "none"))
+            ", ".join("%s %s" % (r["ticker"], r["report"][5:]) for r in okr
+                      if r["report"] and r.get("report_in_window") is not False) or "none"))
+        _out = [r for r in okr if r["report"] and r.get("report_in_window") is False]
+        if _out:
+            L.append("      a report the window does NOT carry (out before the capture, or after the +5 "
+                     "close): %s." % ", ".join("%s %s" % (r["ticker"], r["report"][5:]) for r in _out))
     L.append("")
 
     # ---- 2g. portfolio risk per account (FINC 5133 step 8, DP-V13) -------------
@@ -1771,7 +1937,7 @@ def build(date, root, log_path, quotes_path, tracker):
         closed, closed_un = dpv2_ledger([r for r in rows if r[0] < DPV4_ON], cls_old)
     L.append("  ON THE 12-MONTH BASIS AT r = rRF + RPM (DP-V4, DP-V8; the count). Rows before %s are" % DPV8_ON)
     L.append("  REBUILT point in time: only filings public before that session, the exhibit written that")
-    L.append("  day, and the 10-year yield dated before it.")
+    L.append("  day, and the 10-year yield released before it (DP-V16, re-cut 2026-11-21).")
     for d, tk, c, cls, f, src in flips:
         L.append("  %s  %-5s BUY %3.0f  %-11s %-14s %-8s r %s" % (d, tk, c, cls, f, src,
                                                              fmt(rate_of.get(d), "{:.2f}%")))
@@ -1902,7 +2068,9 @@ def build(date, root, log_path, quotes_path, tracker):
                     headline=dict(r=r_head, rrf=hr["rrf"], rrf_date=str(hr["rrf_date"]) if hr["rrf_date"] else None,
                                   rpm=RPM_PCT, age_days=hr["age_days"], stale=hr["stale"], why=hr["why"],
                                   since=str(DPV8_ON), series=(series or {}).get("fetched"),
-                                  previous=dict(date=str(prev_date), r=hr_prev["r"]) if hr_prev else None),
+                                  previous=dict(date=str(prev_date), r=hr_prev["r"], source=hr_prev["source"],
+                                                now=hr_prev["now"]) if hr_prev else None,
+                                  rule="released before the session (F-14, DP-V16)"),
                     identity_outside_bound=breach,
                     identity=dict(checked=checked, max_diff=worst, k=k,
                                   pe_demanding=DEMANDING_AT / k, pe_undemanding=NEUTRAL_AT / k),
@@ -2432,6 +2600,26 @@ def _selftest():
           rows5[0]["report"] == "2026-11-19" and "11-19 bmo inside the 5 sessions" in rows5[0]["report_note"])
     check("step 5: a report after the 5 sessions but before the expiry is flagged as such (NKE 12-16)",
           rows5[1]["report"] == "2026-12-16" and "after the 5 sessions, before expiry" in rows5[1]["report_note"])
+    # F-12 (DP-V17): WMT's own case -- the 11-19 card, WMT reporting 11-19 bmo
+    d19 = dt.date(2026, 11, 19)
+    ivd19 = dict(ivd5, date="2026-11-19")
+    rows19 = {r["ticker"]: r for r in implied_rows(ivd19, earn5, {"WMT"}, d19)}
+    check("F-12: on 11-19 a WMT report 11-19 bmo is OUT before the capture: not carried, not in the "
+          "window, and said so",
+          rows19["WMT"]["report_in_window"] is False and "out before the capture" in rows19["WMT"]["report_note"]
+          and "the IV carries it" not in rows19["WMT"]["report_note"])
+    _h5, _ex = dt.date(2026, 11, 26), dt.date(2026, 11, 27)
+    check("F-12: amc on D is ahead of both; bmo on D+1 inside; amc on the +5 session outside; "
+          "no time on D says so",
+          report_timing(d19, d19, "amc", _h5, _ex)["in_band"] is True
+          and report_timing(d19, dt.date(2026, 11, 20), "bmo", _h5, _ex)["in_band"] is True
+          and report_timing(d19, _h5, "amc", _h5, _ex)["in_band"] is False
+          and report_timing(d19, _h5, "bmo", _h5, _ex)["in_band"] is True
+          and report_timing(d19, d19, None, _h5, _ex)["in_band"] is None
+          and "time not given" in report_timing(d19, d19, None, _h5, _ex)["note"])
+    check("F-12: amc on the expiry day is after the expiry close: this IV does not carry it",
+          report_timing(d19, _ex, "amc", _h5, _ex)["in_iv"] is False
+          and "after the expiry close" in report_timing(d19, _ex, "amc", _h5, _ex)["note"])
     check("NEGATIVE step 5: no file -> None; a file for another date -> None (never a stale read)",
           implied_rows(None, earn5, set(), d5) is None
           and implied_rows(dict(ivd5, date="2026-11-17"), earn5, set(), d5) is None)
@@ -2514,7 +2702,10 @@ def _selftest():
     def _series(pct):
         with open(rrf_file, "w", encoding="utf-8") as fh:
             json.dump({"source": "FRED DGS10", "fetched": "selftest",
-                       "obs": [["2026-10-09", pct - 0.05], ["2026-10-13", pct], ["2026-10-14", pct + 0.4]]}, fh)
+                       # F-14 (DP-V16): 10-13's yield is released ON 10-14 and 10-09's on 10-13
+                       # (10-12 is Columbus Day), so the 10-14 card reads 10-09's.
+                       "obs": [["2026-10-08", pct - 0.05], ["2026-10-09", pct], ["2026-10-13", pct + 0.4],
+                               ["2026-10-14", pct + 0.4]]}, fh)
     _series(4.00)
     with open(os.path.join(tmp, "valuation_cache", "cik_map.json"), "w") as fh:
         json.dump({"NVDA": "0001045810", "FTI": "0001681459"}, fh)
@@ -2706,7 +2897,7 @@ def _selftest():
           and "not available for 2026-10-14 (value.bat step 7c" in tb)
     with open(os.path.join(tmp, "cost_of_equity_2026-10-14.json"), "w", encoding="utf-8") as fh:
         json.dump({"date": "2026-10-14", "rpm_pct": 5.0, "mkt_r_pct": 10.12, "rrf_for_9pct": 4.0,
-                   "rrf": {"pct": 4.00, "date": "2026-10-13", "source": "FRED DGS10"},
+                   "rrf": {"pct": 4.00, "date": "2026-10-09", "source": "FRED DGS10"},
                    "beta_source": {"as_of": "2026-10-14"},
                    "names": {"NVDA": {"beta_adj": 1.553, "beta_raw": 1.825, "se": 0.085, "r2": 0.48, "n": 499,
                                       "r_capm_pct": 12.885, "r_ci_pct": [12.32, 13.45], "flags": []},
@@ -2741,7 +2932,7 @@ def _selftest():
           ce2["cls_9"] == "NEUTRAL" and ce2["cls_head"] == c2["NVDA"]["cls"] and ce2["cls_own"] == "DEMANDING"
           and abs(ce2["ratio_head"] - c2["NVDA"]["ratio"]) < 1e-12)
     check("DP-V7: 2d prints own r's rRF; section 3 counts the differences; no rRF mismatch note",
-          "2d. COST OF EQUITY" in txt2 and "own r = rRF 4.00% (FRED DGS10, observed 2026-10-13) + adjusted beta"
+          "2d. COST OF EQUITY" in txt2 and "own r = rRF 4.00% (FRED DGS10, observed 2026-10-09) + adjusted beta"
           in txt2 and "re-run step 7c" not in txt2
           and "class at own r differs from the class: 2 (FTI U->N, NVDA N->D)." in txt2
           and snap2["cost_of_equity"]["available"] and snap2["cost_of_equity"]["differ_own_all"] == ["FTI", "NVDA"])
@@ -2783,9 +2974,38 @@ def _selftest():
     # ---- DP-V8 (2026-11-18): the headline r = rRF + RPM -------------------------
     sr = {"obs": [(dt.date(2026, 11, 13), 5.10), (dt.date(2026, 11, 16), 5.12), (dt.date(2026, 11, 17), 5.15)]}
     h18, h17 = headline_r(sr, dt.date(2026, 11, 18)), headline_r(sr, dt.date(2026, 11, 17))
-    check("DP-V8: r is the yield dated BEFORE the session + 5.00 (11-18 reads 11-17's 5.15; 11-17 reads 11-16's)",
-          abs(h18["r"] - 10.15) < 1e-12 and h18["rrf_date"] == dt.date(2026, 11, 17)
-          and abs(h17["r"] - 10.12) < 1e-12 and not h18["stale"])
+    check("DP-V16 (F-14): r is the yield RELEASED before the session + 5.00 (11-18 reads 11-16's 5.12, "
+          "since 11-17's posts on 11-18; 11-17 reads 11-13's)",
+          abs(h18["r"] - 10.12) < 1e-12 and h18["rrf_date"] == dt.date(2026, 11, 16)
+          and abs(h17["r"] - 10.10) < 1e-12 and not h18["stale"])
+    check("DP-V16: release day = the next Fed business day (Veterans Day 11-11, Columbus Day 10-12, "
+          "Thanksgiving 11-26, a weekend)",
+          fed_release_day(dt.date(2026, 11, 10)) == dt.date(2026, 11, 12)
+          and fed_release_day(dt.date(2026, 10, 9)) == dt.date(2026, 10, 13)
+          and fed_release_day(dt.date(2026, 11, 25)) == dt.date(2026, 11, 27)
+          and fed_release_day(dt.date(2026, 11, 20)) == dt.date(2026, 11, 23)
+          and fed_release_day(dt.date(2026, 11, 18)) == dt.date(2026, 11, 19))
+    _vd = {"obs": [(dt.date(2026, 11, 9), 4.88), (dt.date(2026, 11, 10), 4.90)]}
+    check("DP-V16: on 11-12 the 11-10 yield is not yet out (released 11-12, after Veterans Day): 11-09's",
+          rrf_before(_vd, dt.date(2026, 11, 12)) == (dt.date(2026, 11, 9), 4.88)
+          and rrf_before(_vd, dt.date(2026, 11, 13)) == (dt.date(2026, 11, 10), 4.90))
+    check("DP-V16: Federal holidays, observed; a Saturday New Year's Day is observed on the Friday before",
+          len(fed_holidays(2026)) == 11 and dt.date(2026, 7, 3) in fed_holidays(2026)
+          and dt.date(2021, 12, 31) in fed_holidays(2021) and dt.date(2022, 1, 1) not in fed_holidays(2022))
+    _sp = {"series": {"A": {"obs": [["2026-11-16", 0.70], ["2026-11-17", 0.75], ["2026-11-18", 9.0]]}}}
+    check("DP-V16: a spread follows the same rule (11-18 reads 11-16's 0.70)",
+          spread_before(_sp, "A", dt.date(2026, 11, 18)) == (dt.date(2026, 11, 16), 0.70))
+    import tempfile as _tf
+    with _tf.TemporaryDirectory() as _td:
+        with open(os.path.join(_td, "value_card_2026-11-17.json"), "w", encoding="utf-8") as fh:
+            json.dump({"headline": {"r": 10.15, "rrf": 5.15, "rrf_date": "2026-11-16"}}, fh)
+        _rh = recorded_headline(_td, dt.date(2026, 11, 17), sr)
+        _rn = recorded_headline(_td, dt.date(2026, 11, 18), sr)
+    check("DP-V16 display fix: yesterday's r is the one its card RECORDED (10.15), with today's rule "
+          "beside it (10.10); no snapshot -> recomputed, and says so",
+          _rh["source"] == "snapshot" and abs(_rh["r"] - 10.15) < 1e-12 and abs(_rh["now"] - 10.10) < 1e-12
+          and _rh["rrf_date"] == dt.date(2026, 11, 16)
+          and _rn["source"] == "recomputed" and abs(_rn["r"] - 10.12) < 1e-12)
     check("DP-V8: an observation 8 days before the session is STALE; none before it is no r",
           headline_r(sr, dt.date(2026, 11, 25))["stale"] and headline_r(sr, dt.date(2026, 11, 13))["r"] is None
           and "no valuation_cache" in headline_r(None, dt.date(2026, 11, 18))["why"])
@@ -2827,7 +3047,7 @@ def _selftest():
     hand3 = ((mbn * (10.12 - 3.0) + 3.0) / 1.03) / rec2["NVDA"]["roe"]
     check("DP-V8: at rRF 5.12%% the headline r is 10.12%%; NVDA's ratio by hand %.4f, NEUTRAL" % hand3,
           abs(snap3["headline"]["r"] - 10.12) < 1e-12 and abs(c3["NVDA"]["ratio"] - hand3) < 1e-9 and c3["NVDA"]["cls"] == "NEUTRAL"
-          and "r     = rRF + RPM = 10.12% (DP-V8): 10-year Treasury 5.12% dated 2026-10-13" in txt3)
+          and "r     = rRF + RPM = 10.12% (DP-V8): 10-year Treasury 5.12% dated 2026-10-09" in txt3)
     check("DP-V8: FTI moves UNDEMANDING -> NEUTRAL at 10.12%; its BUY 68 no longer flips; '@9%' keeps U",
           c3["FTI"]["cls"] == "NEUTRAL" and c3["FTI"]["cls_9"] == "UNDEMANDING" and c3["FTI"]["dpv2_flip"] is None
           and "UNDEMANDING*" in txt3 and "1 class(es) differ from the 9% class: FTI UNDEMANDING->NEUTRAL" in txt3)
@@ -2872,7 +3092,7 @@ def _selftest():
                            tax_basis="own 12-month effective rate", end="2026-06-30"),
                  credit=dict(interest=50.0, da=100.0, current_assets=1610.0, current_liabilities=750.0,
                              retained_earnings=1740.0, notes=[]))
-    sp_fx = {"series": {"BBB": {"obs": [["2026-10-13", 1.10], ["2026-10-14", 9.99]]}}}
+    sp_fx = {"series": {"BBB": {"obs": [["2026-10-09", 1.10], ["2026-10-13", 9.99], ["2026-10-14", 9.99]]}}}
     k1 = capital_read(md_fu, 31.0, {"r_capm_pct": 10.0}, 4.00, sp_fx, dt.date(2026, 10, 14))
     check("step 3: coverage 400/50 = 8.0x, EBITDA (400+100)/50 = 10.0x",
           k1["cov"] == 8.0 and k1["ebitda_cov"] == 10.0 and k1["why"] is None)
@@ -2884,8 +3104,9 @@ def _selftest():
           abs(k1["roc"] - 16.0) < 1e-12 and abs(k1["dc"] - 40.0) < 1e-12 and k1["band"] == "BBB"
           and k1["default_5y"] == 1.72)
     w_hand = (1000.0 / 2960.0) * 5.10 * (1 - 0.255) + (1960.0 / 2960.0) * 10.0
-    check("step 3: r_d = 4.00 + BBB 1.10 (dated BEFORE 10-14, not 10-14's 9.99); WACC by hand %.3f%%" % w_hand,
-          abs(k1["r_d"] - 5.10) < 1e-12 and k1["spread_date"] == "2026-10-13" and abs(k1["wacc"] - w_hand) < 1e-9)
+    check("step 3: r_d = 4.00 + BBB 1.10 (released before 10-14: not 10-13's or 10-14's 9.99, DP-V16); "
+          "WACC by hand %.3f%%" % w_hand,
+          abs(k1["r_d"] - 5.10) < 1e-12 and k1["spread_date"] == "2026-10-09" and abs(k1["wacc"] - w_hand) < 1e-9)
     check("step 3: ROIC 12% - WACC = spread; EVA = spread x capital; hurdle WACC/(1+WACC); both verdicts",
           abs(k1["eva_spread"] - (12.0 - w_hand)) < 1e-9 and abs(k1["eva"] - (12.0 - w_hand) / 100 * 2300.0) < 1e-9
           and abs(k1["hurdle"] - 100 * w_hand / 100 / (1 + w_hand / 100)) < 1e-9 and k1["creates"]
