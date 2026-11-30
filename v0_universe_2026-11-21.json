@@ -1,0 +1,955 @@
+{
+ "name": "v0_universe",
+ "frozen": "2026-11-21",
+ "ruling": "DP-V22",
+ "ruled_by": "Rob, 2026-11-21 09:09 CT: \"Yes lets make R1 clean by adding the S&P 100 means to compute targets for about 100 more names.\"",
+ "revisions": [
+  {
+   "at": "2026-11-21 09:20 CT",
+   "sha256_prefix": "e3dff52f",
+   "what": "first issue (staged, never applied)"
+  },
+  {
+   "at": "2026-11-21 11:19 CT",
+   "what": "rules.per_formation re-worded for DP-V23 (Rob: the target comes from return on capital, not equity). Members, branches and counts unchanged"
+  }
+ ],
+ "source": {
+  "list": "Wikipedia, S&P 100 constituents table, stated as of 2026-09-21 (fetched 2026-11-21)",
+  "cross_check": "S&P DJI press releases: 2026-03-06 (effective 03-23: +MU +LRCX +AMAT +GEV, -PYPL -AIG -MET -TGT); 2026-06-23 (HONA replaced HON); 2026-09-04 (effective 09-21: +DELL +PANW +ANET +SNDK, -HONA -NKE -SPG -CL). Releases of 2026-10-01, 10-30 and 11-11 changed the S&P 500/400/600 only",
+  "residual": "an off-cycle S&P 100 change between 09-21 and 11-21 not found in S&P DJI's releases; to be checked once against the OEF holdings at build"
+ },
+ "rules": {
+  "fixed": "The list never changes: no additions, no replacements. Index changes after 2026-11-21 (the next rebalance is effective 2026-12-21) are ignored",
+  "identity": "A member is a company, keyed by SEC CIK (resolved at build where null here, and checked against the company name). A ticker change does not change membership",
+  "one_row_per_company": "Alphabet's two listed classes are one member (GOOGL)",
+  "branch": "EQ (earnings, return on new equity fading to r_s, discounted at r_s) where funding is part of operations: banks, broker-dealers, card lenders, custody banks. FCF (value-driver on NOPAT and ROIC at WACC) for every other company, including payment networks and asset managers. NONE: no target, by structure",
+  "per_formation": "Branch is fixed here. Whether a member gets a target on a given formation is decided by the target rules in the V0/V1 pre-registration (DP-V21 as amended by DP-V23), applied to that formation's data, never by this file. Under DP-V23 the FCF branch needs a capital read (12-month NOPAT and ROIC on positive invested capital); negative book equity alone does not block a target",
+  "exits": "A member acquired or delisted exits at its last close plus cash and the value of any shares paid, flagged. A spin-off's distributed shares count as a distribution at their first regular-way close, flagged. The spun-off company is not added",
+  "primary_universe": "The V0-A statistic and the HARM rule are computed on these members only. Watchlist names outside this list are recorded at each formation and printed as their own rows, with no IC and no disposition"
+ },
+ "members": [
+  {
+   "ticker": "AAPL",
+   "company": "Apple Inc.",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": "0000320193",
+   "on_watchlist_2026_11_21": true
+  },
+  {
+   "ticker": "ABBV",
+   "company": "AbbVie",
+   "gics_sector": "Health Care",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "ABT",
+   "company": "Abbott Laboratories",
+   "gics_sector": "Health Care",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "ACN",
+   "company": "Accenture",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "ADBE",
+   "company": "Adobe Inc.",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "AMAT",
+   "company": "Applied Materials",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "AMD",
+   "company": "Advanced Micro Devices",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "AMGN",
+   "company": "Amgen",
+   "gics_sector": "Health Care",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "AMT",
+   "company": "American Tower",
+   "gics_sector": "Real Estate",
+   "branch": "NONE",
+   "branch_reason": "REIT: FFO is not in XBRL (DP-V21)",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "AMZN",
+   "company": "Amazon",
+   "gics_sector": "Consumer Discretionary",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "ANET",
+   "company": "Arista Networks",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "AVGO",
+   "company": "Broadcom",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "AXP",
+   "company": "American Express",
+   "gics_sector": "Financials",
+   "branch": "EQ",
+   "branch_reason": "card lender and bank holding company (deposits)",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "BA",
+   "company": "Boeing",
+   "gics_sector": "Industrials",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "BAC",
+   "company": "Bank of America",
+   "gics_sector": "Financials",
+   "branch": "EQ",
+   "branch_reason": "bank (deposits)",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "BKNG",
+   "company": "Booking Holdings",
+   "gics_sector": "Consumer Discretionary",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "BLK",
+   "company": "BlackRock",
+   "gics_sector": "Financials",
+   "branch": "FCF",
+   "branch_reason": "asset manager: debt is financing, not raw material",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "BMY",
+   "company": "Bristol Myers Squibb",
+   "gics_sector": "Health Care",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "BNY",
+   "company": "BNY Mellon",
+   "gics_sector": "Financials",
+   "branch": "EQ",
+   "branch_reason": "custody bank (deposits)",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "BRK.B",
+   "company": "Berkshire Hathaway (Class B)",
+   "gics_sector": "Financials",
+   "branch": "NONE",
+   "branch_reason": "conglomerate with insurance float: neither branch fits; the card shows NO READ (stale SEC tags)",
+   "cik": "0001067983",
+   "on_watchlist_2026_11_21": true
+  },
+  {
+   "ticker": "C",
+   "company": "Citigroup",
+   "gics_sector": "Financials",
+   "branch": "EQ",
+   "branch_reason": "bank (deposits)",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "CAT",
+   "company": "Caterpillar Inc.",
+   "gics_sector": "Industrials",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false,
+   "flag": "captive finance arm (Cat Financial): the FCF branch counts its debt as financing debt, which lowers the target"
+  },
+  {
+   "ticker": "CMCSA",
+   "company": "Comcast",
+   "gics_sector": "Communication Services",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false,
+   "market_equity": "sum of every common class (Classes A and B) x this ticker's price"
+  },
+  {
+   "ticker": "COF",
+   "company": "Capital One",
+   "gics_sector": "Financials",
+   "branch": "EQ",
+   "branch_reason": "card lender and bank (deposits)",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "COP",
+   "company": "ConocoPhillips",
+   "gics_sector": "Energy",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "COST",
+   "company": "Costco",
+   "gics_sector": "Consumer Staples",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "CRM",
+   "company": "Salesforce",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "CSCO",
+   "company": "Cisco",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "CVS",
+   "company": "CVS Health",
+   "gics_sector": "Health Care",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "CVX",
+   "company": "Chevron Corporation",
+   "gics_sector": "Energy",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "DE",
+   "company": "Deere & Company",
+   "gics_sector": "Industrials",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false,
+   "flag": "captive finance arm (John Deere Financial): the FCF branch counts its debt as financing debt, which lowers the target"
+  },
+  {
+   "ticker": "DELL",
+   "company": "Dell Technologies",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "DHR",
+   "company": "Danaher Corporation",
+   "gics_sector": "Health Care",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "DIS",
+   "company": "Walt Disney Company (The)",
+   "gics_sector": "Communication Services",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "DUK",
+   "company": "Duke Energy",
+   "gics_sector": "Utilities",
+   "branch": "FCF",
+   "branch_reason": "regulated utility: returns near WACC by design, so the target sits near NOPAT/WACC",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "EMR",
+   "company": "Emerson Electric",
+   "gics_sector": "Industrials",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "FDX",
+   "company": "FedEx",
+   "gics_sector": "Industrials",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "GD",
+   "company": "General Dynamics",
+   "gics_sector": "Industrials",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "GE",
+   "company": "GE Aerospace",
+   "gics_sector": "Industrials",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "GEV",
+   "company": "GE Vernova",
+   "gics_sector": "Industrials",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "GILD",
+   "company": "Gilead Sciences",
+   "gics_sector": "Health Care",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "GM",
+   "company": "General Motors",
+   "gics_sector": "Consumer Discretionary",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": "0001467858",
+   "on_watchlist_2026_11_21": true,
+   "flag": "captive finance arm (GM Financial): the FCF branch counts its debt as financing debt, which lowers the target"
+  },
+  {
+   "ticker": "GOOGL",
+   "company": "Alphabet Inc.",
+   "gics_sector": "Communication Services",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false,
+   "market_equity": "sum of every common class (Classes A, B and C) x this ticker's price"
+  },
+  {
+   "ticker": "GS",
+   "company": "Goldman Sachs",
+   "gics_sector": "Financials",
+   "branch": "EQ",
+   "branch_reason": "broker-dealer and bank holding company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "HD",
+   "company": "Home Depot",
+   "gics_sector": "Consumer Discretionary",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "IBM",
+   "company": "IBM",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "INTC",
+   "company": "Intel",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "INTU",
+   "company": "Intuit",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "ISRG",
+   "company": "Intuitive Surgical",
+   "gics_sector": "Health Care",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "JNJ",
+   "company": "Johnson & Johnson",
+   "gics_sector": "Health Care",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "JPM",
+   "company": "JPMorgan Chase",
+   "gics_sector": "Financials",
+   "branch": "EQ",
+   "branch_reason": "bank (deposits)",
+   "cik": "0000019617",
+   "on_watchlist_2026_11_21": true
+  },
+  {
+   "ticker": "KO",
+   "company": "Coca-Cola Company (The)",
+   "gics_sector": "Consumer Staples",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "LIN",
+   "company": "Linde plc",
+   "gics_sector": "Materials",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "LLY",
+   "company": "Eli Lilly and Company",
+   "gics_sector": "Health Care",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "LMT",
+   "company": "Lockheed Martin",
+   "gics_sector": "Industrials",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "LOW",
+   "company": "Lowe's",
+   "gics_sector": "Consumer Discretionary",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "LRCX",
+   "company": "Lam Research",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "MA",
+   "company": "Mastercard",
+   "gics_sector": "Financials",
+   "branch": "FCF",
+   "branch_reason": "payment network: debt is financing, not raw material",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "MCD",
+   "company": "McDonald's",
+   "gics_sector": "Consumer Discretionary",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "MDLZ",
+   "company": "Mondelēz International",
+   "gics_sector": "Consumer Staples",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "MDT",
+   "company": "Medtronic",
+   "gics_sector": "Health Care",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "META",
+   "company": "Meta Platforms",
+   "gics_sector": "Communication Services",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false,
+   "market_equity": "sum of every common class (Classes A and B) x this ticker's price"
+  },
+  {
+   "ticker": "MMM",
+   "company": "3M",
+   "gics_sector": "Industrials",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "MO",
+   "company": "Altria",
+   "gics_sector": "Consumer Staples",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "MRK",
+   "company": "Merck & Co.",
+   "gics_sector": "Health Care",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "MS",
+   "company": "Morgan Stanley",
+   "gics_sector": "Financials",
+   "branch": "EQ",
+   "branch_reason": "broker-dealer and bank holding company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "MSFT",
+   "company": "Microsoft",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": "0000789019",
+   "on_watchlist_2026_11_21": true
+  },
+  {
+   "ticker": "MU",
+   "company": "Micron Technology",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "NEE",
+   "company": "NextEra Energy",
+   "gics_sector": "Utilities",
+   "branch": "FCF",
+   "branch_reason": "regulated utility: returns near WACC by design, so the target sits near NOPAT/WACC",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "NFLX",
+   "company": "Netflix, Inc.",
+   "gics_sector": "Communication Services",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "NOW",
+   "company": "ServiceNow",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "NVDA",
+   "company": "Nvidia",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": "0001045810",
+   "on_watchlist_2026_11_21": true
+  },
+  {
+   "ticker": "ORCL",
+   "company": "Oracle Corporation",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "PANW",
+   "company": "Palo Alto Networks",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "PEP",
+   "company": "PepsiCo",
+   "gics_sector": "Consumer Staples",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "PFE",
+   "company": "Pfizer",
+   "gics_sector": "Health Care",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "PG",
+   "company": "Procter & Gamble",
+   "gics_sector": "Consumer Staples",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "PLTR",
+   "company": "Palantir Technologies",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "PM",
+   "company": "Philip Morris International",
+   "gics_sector": "Consumer Staples",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": "0001413329",
+   "on_watchlist_2026_11_21": true
+  },
+  {
+   "ticker": "QCOM",
+   "company": "Qualcomm",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "RTX",
+   "company": "RTX Corporation",
+   "gics_sector": "Industrials",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": "0000101829",
+   "on_watchlist_2026_11_21": true
+  },
+  {
+   "ticker": "SBUX",
+   "company": "Starbucks",
+   "gics_sector": "Consumer Discretionary",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "SCHW",
+   "company": "Charles Schwab Corporation",
+   "gics_sector": "Financials",
+   "branch": "EQ",
+   "branch_reason": "broker and bank (deposits)",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "SNDK",
+   "company": "Sandisk",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "SO",
+   "company": "Southern Company",
+   "gics_sector": "Utilities",
+   "branch": "FCF",
+   "branch_reason": "regulated utility: returns near WACC by design, so the target sits near NOPAT/WACC",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "T",
+   "company": "AT&T",
+   "gics_sector": "Communication Services",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "TMO",
+   "company": "Thermo Fisher Scientific",
+   "gics_sector": "Health Care",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "TMUS",
+   "company": "T-Mobile US",
+   "gics_sector": "Communication Services",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "TSLA",
+   "company": "Tesla, Inc.",
+   "gics_sector": "Consumer Discretionary",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "TXN",
+   "company": "Texas Instruments",
+   "gics_sector": "Information Technology",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "UBER",
+   "company": "Uber",
+   "gics_sector": "Industrials",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "UNH",
+   "company": "UnitedHealth Group",
+   "gics_sector": "Health Care",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": "0000731766",
+   "on_watchlist_2026_11_21": true
+  },
+  {
+   "ticker": "UNP",
+   "company": "Union Pacific Corporation",
+   "gics_sector": "Industrials",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "UPS",
+   "company": "United Parcel Service",
+   "gics_sector": "Industrials",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "USB",
+   "company": "U.S. Bancorp",
+   "gics_sector": "Financials",
+   "branch": "EQ",
+   "branch_reason": "bank (deposits)",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "V",
+   "company": "Visa Inc.",
+   "gics_sector": "Financials",
+   "branch": "FCF",
+   "branch_reason": "payment network: debt is financing, not raw material",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "VZ",
+   "company": "Verizon",
+   "gics_sector": "Communication Services",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "WFC",
+   "company": "Wells Fargo",
+   "gics_sector": "Financials",
+   "branch": "EQ",
+   "branch_reason": "bank (deposits)",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  },
+  {
+   "ticker": "WMT",
+   "company": "Walmart",
+   "gics_sector": "Consumer Staples",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": "0000104169",
+   "on_watchlist_2026_11_21": true
+  },
+  {
+   "ticker": "XOM",
+   "company": "ExxonMobil",
+   "gics_sector": "Energy",
+   "branch": "FCF",
+   "branch_reason": "operating company",
+   "cik": null,
+   "on_watchlist_2026_11_21": false
+  }
+ ],
+ "excluded_rows": [
+  {
+   "ticker": "GOOG",
+   "company": "Alphabet Inc. (Class C)",
+   "reason": "second listed share class of Alphabet; one row per company, Class A (GOOGL) kept"
+  }
+ ],
+ "counts": {
+  "rows_in_source": 101,
+  "companies": 100,
+  "branch_FCF": 87,
+  "branch_EQ": 11,
+  "branch_NONE": 2,
+  "on_watchlist": 10,
+  "cik_on_file": 10
+ }
+}
