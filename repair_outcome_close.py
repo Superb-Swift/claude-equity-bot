@@ -35,6 +35,11 @@ SCOPE / DISCIPLINE
   * PLAUSIBILITY GUARD. The fetched close is checked against the master's own
     neighbouring recorded closes before it is allowed in. A repair that writes
     a second bad number is worse than no repair. --force to override.
+  * TARGET CELLS FIRST (added 2026-11-17, F-9). write_edits() checks that every
+    return cell (K/L/M) and band cell (N) it must update exists BEFORE it takes
+    the backup, and refuses with the rows named if one is absent.
+    missing_targets() / preflight_missing() are the shared check; the
+    enter_closes dry run uses them too.
 
   Exit 0 = clean (or dry run). Exit 1 = refused / implausible. Exit 2 = usage.
 
@@ -400,6 +405,71 @@ def set_cached(xml, ref, new_text, numeric=True):
     return xml[:s] + frag + xml[e:]
 
 
+def missing_targets(xml, edits):
+    """The cells write_edits() needs that the sheet XML does not have.
+
+    ADDED 2026-11-17 (F-9). A price cell (H/I/J) may be absent: write_edits
+    creates it, provided its <row> exists. The return cell (K/L/M) and, for a
+    +5d edit, the band cell N must already exist, because they carry the
+    formulas and this module never writes a formula. On 2026-11-17 the master's
+    K..N block ended at row 3000 while the data ran to row 3181; the evening
+    --apply took its backup and then stopped at K3001 with nothing written.
+
+    Returns a sorted list of references ("K3001", "N3001", "H3001 (row
+    absent)"). Read-only."""
+    out = set()
+    rows_ok = {}
+    for r, pcol, rcol, _px, _ret in edits:
+        row = r["row"]
+        for ref in ["%s%d" % (rcol, row)] + (["N%d" % row] if pcol == "H" else []):
+            if cell_span(xml, ref) is None:
+                out.add(ref)
+        pref = "%s%d" % (pcol, row)
+        if cell_span(xml, pref) is None:
+            if row not in rows_ok:
+                rows_ok[row] = re.search(r'<row r="%d"(?=[ >/])' % row, xml) is not None
+            if not rows_ok[row]:
+                out.add("%s (row absent)" % pref)
+
+    def key(ref):
+        col, n = _split_ref(ref.split(" ")[0])
+        return (n, col)
+    return sorted(out, key=key)
+
+
+def preflight_missing(tracker, edits):
+    """missing_targets() on the master's Signals part. Read-only; used by the
+    enter_closes dry run and by write_edits() before it takes its backup."""
+    zin = zipfile.ZipFile(tracker)
+    try:
+        xml = zin.read(signals_part(zin)).decode("utf-8")
+    finally:
+        zin.close()
+    return missing_targets(xml, edits)
+
+
+def describe_missing(missing):
+    """One line for a list from missing_targets(): count, columns, row ranges."""
+    rows = sorted({_split_ref(m.split(" ")[0])[1] for m in missing})
+    cols = sorted({_split_ref(m.split(" ")[0])[0] for m in missing})
+    spans, start, prev = [], None, None
+    for n in rows:
+        if start is None:
+            start = prev = n
+        elif n == prev + 1:
+            prev = n
+        else:
+            spans.append((start, prev))
+            start = prev = n
+    if start is not None:
+        spans.append((start, prev))
+    txt = ", ".join(("%d" % a) if a == b else ("%d-%d" % (a, b)) for a, b in spans[:8])
+    if len(spans) > 8:
+        txt += ", ..."
+    return "%d cell(s) in column(s) %s on row(s) %s (e.g. %s)" % (
+        len(missing), "/".join(cols), txt, missing[0])
+
+
 def write_edits(tracker, edits, audit, tkr_of, src, target_of):
     """Back up, apply cell-scoped edits to the Signals part, set fullCalcOnLoad,
     and append one ledger line per edited price cell. Shared by this module
@@ -419,6 +489,16 @@ def write_edits(tracker, edits, audit, tkr_of, src, target_of):
         if os.path.exists(os.path.join(d, owner)):
             raise AssertionError("the master is open in Excel (%s exists) - close it "
                                  "and re-run; nothing was written" % owner)
+    # REFUSE BEFORE THE BACKUP WHEN A TARGET CELL IS ABSENT (added 2026-11-17,
+    # F-9). The same absence used to surface after the backup, as "cell K3001
+    # absent from the sheet XML", which made a write that did nothing look like
+    # one that ran.
+    missing = preflight_missing(tracker, edits)
+    if missing:
+        raise AssertionError("%s absent from the sheet XML - the K..N formula block "
+                             "does not reach these rows. Nothing written, no backup "
+                             "taken. Copy K:N down in Excel, save, close, re-run"
+                             % describe_missing(missing))
     stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S")
     backup = "%s_backup_%s.xlsx" % (os.path.splitext(tracker)[0], stamp)
     shutil.copy2(tracker, backup)

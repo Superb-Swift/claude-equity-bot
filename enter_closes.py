@@ -60,6 +60,16 @@ AMENDED 2026-10-22 (DP-3C-ba, DP-3C-bd; proposed 2026-10-20 as G-c and R9)
       an external close, first). Ledger source: "settle_precision R10
       (DP-3C-bd)".
 
+AMENDED 2026-11-17 (F-9, guard (b); approved by Rob 2026-11-17)
+    * Every run that has cells to write (DRY RUN included) checks that each
+      target cell exists in the sheet XML: the return cell K/L/M and, for a
+      +5d close, the band cell N. These carry the formulas and are never
+      created by this tool. If any is absent the run says which rows, exits
+      1, and writes nothing; --apply refuses before taking a backup.
+      On 2026-11-17 the K..N block ended at row 3000, the data ran to 3181,
+      the dry run reported "74 blank cell(s) to fill", and --apply stopped
+      at K3001 after its backup with nothing written.
+
 USAGE
     python enter_closes.py                         # last settled session, dry run
     python enter_closes.py --catch-up              # every settled session with blanks
@@ -519,6 +529,31 @@ def main(argv=None):
     if not edits and not s_edits:
         print("=" * 78)
         return 1 if (skipped or conflicts) else 0
+
+    # ---- target cells exist (F-9, added 2026-11-17) -------------------------
+    # Run in the DRY RUN as well as before --apply, so a write that cannot
+    # happen is reported before anyone types --apply. On 2026-11-17 the dry run
+    # said "74 blank cell(s) to fill" and the apply then stopped at K3001.
+    try:
+        missing = roc.preflight_missing(args.tracker, edits + s_edits)
+    except Exception as e:                              # noqa: BLE001
+        print("-" * 78)
+        print("  REFUSED: could not check the target cells (%s). Nothing written." % e)
+        print("=" * 78)
+        return 1
+    print("-" * 78)
+    if missing:
+        last_data = max(r["row"] for r in rows) if rows else 0
+        print("  TARGET CELLS ABSENT: %s." % roc.describe_missing(missing))
+        print("  The K..N formula block does not reach these rows, so --apply would")
+        print("  write NOTHING. In Excel: copy K:N from the last row that has them")
+        print("  down through at least row %d (the last data row), save, close," % last_data)
+        print("  then re-run this dry run. outcome_sanity Check I names the same rows.")
+        print("  REFUSED - nothing written%s." % ("" if not args.apply else ", no backup taken"))
+        print("=" * 78)
+        return 1
+    print("  target cells: all present (%d edit(s) checked against the sheet XML)"
+          % (len(edits) + len(s_edits)))
     if not args.apply:
         print("-" * 78)
         print("  DRY RUN - nothing written. Re-run with --apply to commit.")
@@ -615,6 +650,22 @@ def selftest():
         plan = plan_session(t5, rows, args, None, lambda t, tks: {"AAA": 10.5}, "x")
         ok = any(tk == "AAA" and "log says" in w for tk, w in plan["skipped"])
         print("  [%s] log disagreement -> SKIP" % ("PASS" if ok else "FAIL")); ok or fails.append("logskip")
+        # 8. F-9 (2026-11-17): an absent return/band cell is found BEFORE any
+        #    write. Row 5 is complete; row 6 has a price cell but no K or N
+        #    (the 11-17 shape); row 7 has no <row> at all.
+        xml = ('<sheetData><row r="5"><c r="H5"/><c r="K5"><f>x</f></c><c r="N5"><f>y</f></c>'
+               '</row><row r="6"><c r="H6"/></row></sheetData>')
+        e5 = (dict(row=5), "H", "K", 1.0, 0.0)
+        e6 = (dict(row=6), "H", "K", 1.0, 0.0)
+        e7 = (dict(row=7), "I", "L", 1.0, 0.0)
+        ok = roc.missing_targets(xml, [e5]) == []
+        print("  [%s] complete row -> no absent target" % ("PASS" if ok else "FAIL")); ok or fails.append("cells-clean")
+        got = roc.missing_targets(xml, [e5, e6, e7])
+        ok = got == ["K6", "N6", "I7 (row absent)", "L7"]
+        print("  [%s] absent K/N and absent row found -> %s" % ("PASS" if ok else "FAIL", got)); ok or fails.append("cells-absent")
+        desc = roc.describe_missing(["K%d" % n for n in range(3001, 3031)] + ["N3001"])
+        ok = "3001-3030" in desc and desc.startswith("31 cell(s)")
+        print("  [%s] absent cells described as a row range" % ("PASS" if ok else "FAIL")); ok or fails.append("cells-desc")
     finally:
         log_closes = real_log_closes
     print("  enter_closes selftest: %s" % ("ALL PASS" if not fails else "FAIL " + ", ".join(fails)))
