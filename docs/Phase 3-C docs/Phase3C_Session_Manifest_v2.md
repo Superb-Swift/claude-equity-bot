@@ -1,5 +1,7 @@
 # Phase 3-C Session Manifest v2: what a Claude session reads, and where it lives
 
+> **SUPERSEDED 2026-12-01 by `docs\Phase4a_Session_Manifest_v3.md`.** Kept as the Phase 3-C record. It names the frozen 3-C notes master in Tier 1, so do not boot a Phase 4a session from it (F-23).
+
 *Claude Equity Bot · v2.0 · written 2026-10-21 · **supersedes `Phase3C_Session_Manifest.md` v1 (2026-07-31)**, which stays in place until the next clean-up script moves it to `docs\Archived\`. Companion to Daily Workflow v8.1 §11 (step 8, the Claude monitoring session). Advisory-only · no orders · not financial advice.*
 
 > **AMENDED 2026-10-22 (v2.1, before its first commit).** Sections 4, 5, 6 and 8 are updated for the 2026-10-22 tooling and rulings (DP-3C-az..bk; `claude/Phase3C_Rulings_Delegated_2026-10-22.md`, `claude/Implementation_Record_2026-10-22.md`). v1 has been moved to `docs\Archived\`. Nothing else changed. **2026-10-23:** §2 row 1 no longer calls R8 unruled (DP-3C-be ruled it on 10-22).
