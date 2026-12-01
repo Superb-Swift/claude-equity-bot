@@ -1165,6 +1165,29 @@ def dpv2_flip(cls, conf):
     return None
 
 
+REGEN_MARK = "REBUILT-F21"
+
+
+def is_regenerated(path):
+    """F-21 (2026-11-30): True when an implied_return exhibit carries the marker
+    rebuild_f21.py writes at its top. The twelve exhibits of 2026-10-12 ..
+    10-27 were lost between 11-05 and 11-06 and regenerated from each session's
+    own inputs (ruled R-a = (c), Rob, 2026-11-30 17:27 CT), each verified against
+    that session's surviving value card. Their ledger rows count, and are
+    labelled 'regen', never 'rebuilt' or 'live', so the count says which rows
+    rest on a regenerated exhibit."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return REGEN_MARK in fh.read(600)
+    except OSError:
+        return False
+
+
+def _regen_label(base, regen):
+    """A ledger label function that names regenerated sessions 'regen'."""
+    return lambda d: "regen" if d in regen else base(d)
+
+
 def _label_lastfy(d):
     return "backfilled" if d <= INSTALLED else "live"
 
@@ -1916,8 +1939,11 @@ def build(date, root, log_path, quotes_path, tracker):
     L.append("4. DP-V2 COUNTERFACTUAL FLIP LEDGER -- COUNTS ONLY. No outcome is read here.")
     L.append("-" * 100)
     cls_ttm, cls_9, cls_old, rate_of = {}, {}, {}, {}
+    regen = set()                                   # F-21: sessions whose exhibit was regenerated
     for d, p in exhibits.items():
         if DPV2_SINCE <= d <= date:
+            if is_regenerated(p):
+                regen.add(d)
             r_, _ = parse_exhibit(p)
             # the BUY on d was decided that morning: only filings public BEFORE d, and
             # (DP-V8) the 10-year yield dated before d
@@ -1932,9 +1958,12 @@ def build(date, root, log_path, quotes_path, tracker):
     flips, unscored, closed, closed_un, closed9, closed9_un = [], [], [], [], [], []
     if tracker:
         rows = [r for r in load_buy_rows(tracker, DPV2_SINCE) if r[0] <= date]
-        flips, unscored = dpv2_ledger(rows, cls_ttm, label=_label_v8)
-        closed9, closed9_un = dpv2_ledger([r for r in rows if r[0] < DPV8_ON], cls_9, label=_label_ttm)
-        closed, closed_un = dpv2_ledger([r for r in rows if r[0] < DPV4_ON], cls_old)
+        flips, unscored = dpv2_ledger(rows, cls_ttm, label=_regen_label(_label_v8, regen))
+        closed9, closed9_un = dpv2_ledger([r for r in rows if r[0] < DPV8_ON], cls_9,
+                                          label=_regen_label(_label_ttm, regen))
+        closed, closed_un = dpv2_ledger([r for r in rows if r[0] < DPV4_ON], cls_old,
+                                        label=_regen_label(_label_lastfy, regen))
+    n_regen = sum(1 for f in flips if f[5] == "regen")
     L.append("  ON THE 12-MONTH BASIS AT r = rRF + RPM (DP-V4, DP-V8; the count). Rows before %s are" % DPV8_ON)
     L.append("  REBUILT point in time: only filings public before that session, the exhibit written that")
     L.append("  day, and the 10-year yield released before it (DP-V16, re-cut 2026-11-21).")
@@ -1956,6 +1985,10 @@ def build(date, root, log_path, quotes_path, tracker):
         len(flips), DPV2_MIN_ROWS, len(tks), DPV2_MIN_TICKERS, ", ".join(tks) or "none",
         DPV2_STOP, ("   sessions left %d" % left) if left is not None else ""))
     L.append("  If the n condition is unmet on %s, DP-V2 is WITHDRAWN, NOT EXTENDED (memo 6)." % DPV2_STOP)
+    if regen:
+        L.append("  regen = the session's exhibit was lost (11-05/11-06) and REGENERATED on 2026-11-30 from its")
+        L.append("  own inputs, verified against that session's value card (F-21; R-a = (c), Rob, 11-30).")
+        L.append("  %d of the %d flip rows above rest on a regenerated exhibit." % (n_regen, len(flips)))
     closed_tks = sorted({f[1] for f in closed})
     closed9_tks = sorted({f[1] for f in closed9})
     L.append("")
@@ -2101,6 +2134,7 @@ def build(date, root, log_path, quotes_path, tracker):
                                    findings=(prd or {}).get("findings") or []),
                     changes=[c.strip() for c in changes],
                     dpv2=dict(basis="12-month at rRF + RPM (DP-V8)", flip_rows=len(flips), tickers=tks,
+                              regen_rows=n_regen, regen_sessions=sorted(str(x) for x in regen),
                               needed_rows=DPV2_MIN_ROWS, needed_tickers=DPV2_MIN_TICKERS,
                               stop=str(DPV2_STOP), sessions_left=left,
                               unscored=[dict(date=str(u[0]), ticker=u[1], conf=u[2], hint=u[3])
@@ -3067,6 +3101,31 @@ def _selftest():
           and "CLOSED -- the 12-month ledger at r = 9% as it ran 2026-08-24 .. 2026-11-17 (DP-V8)" in txt3)
     check("DP-V8: an exhibit's own 9% identity check is unchanged by the headline r",
           snap3["identity"] == snap["identity"])
+    # F-21 (2026-11-30): the REBUILT-F21 marker relabels a session's rows 'regen' and changes nothing else
+    _p21 = os.path.join(tmp, "implied_return_2026-10-14.md")
+    with open(_p21, encoding="utf-8") as fh:
+        _orig21 = fh.read()
+    with open(_p21, "w", encoding="utf-8") as fh:
+        fh.write("<!-- %s -->\n> **%s** fixture\n\n" % (REGEN_MARK, REGEN_MARK) + _orig21)
+    load_buy_rows = _rows
+    try:
+        txt21, snap21, _f21 = build(dt.date(2026, 10, 14), tmp, log, None, "selftest-master")
+    finally:
+        load_buy_rows = _real_lbr
+        with open(_p21, "w", encoding="utf-8") as fh:
+            fh.write(_orig21)
+    dp21 = snap21["dpv2"]
+    check("F-21: a regenerated exhibit's rows are labelled 'regen' in every ledger, never 'rebuilt' or 'live'",
+          [(x["ticker"], x["flip"], x["source"]) for x in dp21["closed_9"]["rows"]] == [("FTI", "REJECT->ADMIT", "regen")]
+          and [x["source"] for x in dp21["closed"]["rows"]] == ["regen"]
+          and dp21["regen_sessions"] == ["2026-10-14"] and dp21["regen_rows"] == 0
+          and "regen = the session's exhibit was lost" in txt21)
+    check("F-21: the marker changes no parse, class, card row or count",
+          snap21["card"] == snap3["card"] and dp21["rows"] == dp3["rows"] and dp21["flip_rows"] == dp3["flip_rows"]
+          and len(dp21["closed_9"]["rows"]) == len(dp3["closed_9"]["rows"]) and snap21["identity"] == snap3["identity"])
+    check("F-21 NEGATIVE: without the marker the same rows stay 'rebuilt', no regen note",
+          dp3["closed_9"]["rows"][0]["source"] == "rebuilt" and dp3["regen_sessions"] == []
+          and "regen =" not in txt3 and not is_regenerated(_p21))
     os.remove(rrf_file)
     txt4, snap4, fnd4 = build(dt.date(2026, 10, 14), tmp, log, None, None)
     c4 = {c["ticker"]: c for c in snap4["card"]}
