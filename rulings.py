@@ -110,6 +110,14 @@ WHAT THIS MODULE IS, AND IS NOT
     and open=False. Only H4 is tested with is_open(), so no tool's behaviour
     or measurement changes; the old text is kept in each entry's note.
 
+2026-12-01 UPDATE
+    Transcribed DP-V21, DP-V22 and DP-V23 (Rob, 2026-11-21; owed since then)
+    from claude/V0V1_LongHorizonValuation_PreRegistration_DRAFT_2026-11-21.md;
+    DP-V24, F-21's R-a (Rob, 2026-11-30 17:27 CT) from
+    claude/Phase4a_MonitoringReview_2026-11-30.md; and DP-V25, watchlist era
+    W3, with WATCHLIST_ERA_W3 (Rob, 2026-12-01). Registry only: no tool reads
+    WATCHLIST_ERA_W3 yet, and no tool's behaviour or measurement changes.
+
 ADDING A RULING
     Transcribe it from the `claude/` ruling document. `doc` is mandatory and is
     the audit trail: a status here with no document behind it is exactly the
@@ -158,6 +166,11 @@ DOC_1107 = "claude/Phase3C_ExitReview_2026-11-07.md"
 # WATCHLIST_ERA_W2 carries a composition split (DP-3C-ap).
 PHASE_4A_FROM = dt.date(2026, 11, 7)
 WATCHLIST_ERA_W2 = dt.date(2026, 11, 9)
+# DP-V25 (2026-12-01): watchlist era W3 starts at the first log that shows the
+# 2026-11-20 change (the 11-23 run). 15 names changed prompt class on that date,
+# so any cohort or within-ticker statistic quoted across it carries the same
+# composition split (DP-3C-ap).
+WATCHLIST_ERA_W3 = dt.date(2026, 11, 23)
 
 # DP-3C-w@exit read POSITIVE (2026-11-07). Shown beside the confidence column on
 # the decision card; it changes no gate, no prompt and no recorded figure.
@@ -1294,6 +1307,109 @@ RULINGS = {
         bar="none yet: V0's bars are fixed in its own ruling, before its first formation",
         note=("Rob, 2026-11-21 07:59 CT, verbatim: 'I choose the books recommendation and "
               "teachings of a long-horizon view.'"),
+    ),
+    # ADDED 2026-12-01: DP-V21 .. DP-V23 (Rob, 2026-11-21; transcribed late, owed since
+    # 11-21), DP-V24 (F-21's R-a, Rob 2026-11-30) and DP-V25 (watchlist era W3).
+    "DP-V21": dict(
+        dp="DP-V21",
+        question=("V1a-T, the long-horizon price target: its method (R7a), what V0 tests "
+                  "(R7b), and the line below which no target prints (R7c)"),
+        status=("RULED (Rob) - (R7a) a fixed fade: about 10 years of explicit forecast, the "
+                "return on NEW capital fading in a straight line from today's 12-month ROIC "
+                "to WACC by year 10, no vendor forecasts; (R7b) V0 tests upside to the "
+                "target (R2 superseded); (R7c, delegated to Claude) a target prints only "
+                "when its range spans at most 50% of the price and equity value stays "
+                "positive across the range. DRAFT: nothing is live; DP-V1 stands"),
+        open=False, ruled_on=dt.date(2026, 11, 21), effective=dt.date(2026, 11, 21),
+        doc="claude/V0V1_LongHorizonValuation_PreRegistration_DRAFT_2026-11-21.md",
+        bar=("none yet: V0's bars (R3, R4, R6, still open) are fixed in their own ruling "
+             "before its first formation, 2026-12-31"),
+        note=("Rob, 2026-11-21 08:45 CT, verbatim: '1. (a) a fixed fade rule: about 10 years "
+              "of explicit forecast, with ROIC drifting down to WACC. It's transparent and "
+              "uses no vendor forecasts. This is my recommendation. 2. upside to the target "
+              "3. I authorize your recommendation here.' Existing capital keeps its return; "
+              "only new capital fades (the standard continuing-value convention, set by "
+              "Claude under the delegation). Rob may change any specific before 12-31."),
+    ),
+    "DP-V22": dict(
+        dp="DP-V22",
+        question=("V0's universe (R1): the watchlist's classed names only, or those plus a "
+                  "fixed shadow universe valued by the same code"),
+        status=("RULED (Rob) - (b) the S&P 100 as of 2026-11-21, FROZEN: 100 companies keyed "
+                "by SEC CIK (v0_universe_2026-11-21.json, issue 2, SHA-256 374edce998401552...), "
+                "valued with no model calls; no additions or replacements, so the 12-21 and "
+                "later rebalances are ignored. V0-A and the HARM rule read the frozen list "
+                "only; watchlist names outside it print as their own rows"),
+        open=False, ruled_on=dt.date(2026, 11, 21), effective=dt.date(2026, 11, 21),
+        doc="claude/V0_Universe_SP100_Frozen_2026-11-21.md",
+        bar=("none: a population ruling, fixed before any formation exists. An off-cycle "
+             "S&P 100 change found at build is a dated correction before the first "
+             "formation, never after"),
+        note=("Rob, 2026-11-21 09:09 CT, verbatim: 'Yes lets make R1 clean by adding the S&P "
+              "100 means to compute targets for about 100 more names.' Confirmed 11:19 CT: "
+              "'1. makes sense to separate them'. The list was applied and committed "
+              "2026-11-30 (6bec6365)."),
+    ),
+    "DP-V23": dict(
+        dp="DP-V23",
+        question="R7d: does negative book equity block a price target",
+        status=("RULED (Rob) - (b) no: a target needs a capital read (FCF branch: 12-month "
+                "NOPAT and invested capital > 0; EQ branch: 12-month ROE on positive "
+                "equity), not positive book equity. Negative book equity still blocks the "
+                "ratio, the class and the stance, which are built on ROE"),
+        open=False, ruled_on=dt.date(2026, 11, 21), effective=dt.date(2026, 11, 21),
+        doc="claude/V0V1_LongHorizonValuation_PreRegistration_DRAFT_2026-11-21.md",
+        bar="none: a method ruling",
+        note=("Rob, 2026-11-21 11:19 CT, verbatim: '2. I like your recommendation that it "
+              "comes from return on capital not equity.' On the 11-20 card PM (negative book "
+              "equity, a capital read) gains a target; BRK.B, PAA, SPCX and CBRS (no capital "
+              "read) still get none."),
+    ),
+    "DP-V24": dict(
+        dp="DP-V24",
+        question=("F-21 (R-a): the implied_return exhibits of 12 sessions (2026-10-12 .. "
+                  "10-27) are lost (gone between the 11-05 and 11-06 cards; cause unknown), "
+                  "so the DP-V2 rows that rest on them are UNSCORED. (a) restore originals "
+                  "only, (b) leave them unscored, or (c) rebuild from inputs"),
+        status=("RULED (Rob) - (c) rebuild from inputs: the twelve implied_return exhibits "
+                "regenerated with the code of their day and each session's own inputs, each "
+                "marked REBUILT-F21; a DP-V2 row resting on one prints 'regen' in every "
+                "ledger, and the card counts them. band_price, value_anchor and signal_scan "
+                "for those dates are NOT rebuilt (they would read later outcomes or today's "
+                "code) and stay lost; nothing counts from them"),
+        open=False, ruled_on=dt.date(2026, 11, 30), effective=dt.date(2026, 11, 30),
+        doc="claude/Phase4a_MonitoringReview_2026-11-30.md",
+        bar=("verification before apply: the rebuild reproduces all 10 surviving cards "
+             "(10-14 .. 10-27) on every classed name; 10-13 matches the 10-14 card's change "
+             "line; 10-12 has no witness"),
+        note=("Rob, 2026-11-30 17:27 CT, verbatim: 'Rebuild them from inputs'. Claude had "
+              "recommended (a) and listed (c) as rejected (a value for a date it did not "
+              "capture, the 10-30 precedent). DIRECTION, toward convenience: the six regen "
+              "rows (MSFT 10-20 .. 10-27, ADMIT -> REJECT) take DP-V2's live count from 9 to "
+              "15 of 12, which meets its n condition; without them it is 9. Applied and "
+              "committed 0ede5548."),
+    ),
+    "DP-V25": dict(
+        dp="DP-V25",
+        question=("watchlist era W3: the 2026-11-20 change (14 names to the scout list, BBWI "
+                  "back, CBRS out under DP-V15, ANT not run under DP-V14) and its boundary"),
+        status=("RULED (Rob) - era W3 from 2026-11-23 (WATCHLIST_ERA_W3), the first log that "
+                "shows the change (F-18 resolved). Rows of the 15 names whose prompt class "
+                "changed are not prompt-comparable across it; any cohort or within-ticker "
+                "statistic quoted across it carries the DP-3C-ap composition split. No "
+                "recorded row changes (DP-3C-bb)"),
+        open=False, ruled_on=dt.date(2026, 12, 1), effective=dt.date(2026, 11, 23),
+        doc="claude/Registry_W3_DPV21-25_2026-12-01.md",
+        bar="none: an era boundary",
+        note=("The operator's reasons are personal and live locally, in his words, in "
+              "docs/analyst_notes_2026-11-07.md and logs/decision_journal.tsv (DP-3C-bi). The "
+              "market context he cited on 2026-12-01, measured from the master's closes "
+              "(price only): SPY -5.45% and QQQ -6.27% over the 5 sessions to the 2026-11-19 "
+              "close, the last before the change; -8.56% and -10.51% to the 11-20 close; "
+              "-3.02% and -4.68% for November. Reported at the time as the S&P 500's worst "
+              "November since 2008. Risk-engine dispositions on the 15 names changed because "
+              "the book changed, not the model; the gate-cleared ledger (CHECK 5) is "
+              "unaffected."),
     ),
 }
 
