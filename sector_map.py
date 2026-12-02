@@ -30,7 +30,9 @@ STOCK_SECTOR = {
     "AAPL": "XLK", "MSFT": "XLK", "NVDA": "XLK", "CBRS": "XLK",  # Technology / semis
     "JPM":  "XLF",                                               # Financials
     "GM":   "XLY", "NKE":  "XLY",                                # Consumer Discretionary
+    "MCD":  "XLY",                                               # Consumer Discretionary (restaurants), added 2026-12-02
     "WMT":  "XLP", "PM":   "XLP",                                # Consumer Staples
+    "KO":   "XLP",                                               # Consumer Staples (beverages), added 2026-12-02
     "RTX":  "XLI", "PWR":  "XLI",                                # Industrials
     "DOW":  "XLB", "NTR":  "XLB", "AG": "XLB",                   # Materials
     "FTI":  "XLE", "SND":  "XLE",                                # Energy (oilfield svcs)

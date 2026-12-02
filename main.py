@@ -146,6 +146,8 @@ WATCHLIST_SCOUT = [
     "PAA",
     "SND",
     "RTX",
+    "MCD",
+    "KO",
     #  Cleaned up watchlist on 2026-10-22 with the aim to remove broken thesis tickers and to add new thesis sector gaps and flavorful ETFs
     #
     # WATCHLIST ERA W2 FROM 2026-11-09 (DP-3C-bk, deferred whole to the Phase 3-C exit and
@@ -196,6 +198,13 @@ WATCHLIST_SCOUT = [
     #     SKIP_TICKERS) is moot (rulings DP-V15).
     #   ANT (Anthropic, PBC) was added and removed on 2026-11-20 before any run: not run
     #     (rulings DP-V14; the bot's signal model is Anthropic's).
+    #   ADDED to the scout list 2026-12-02: MCD, KO (Rob, 2026-12-02 09:04 CT: "I want to start
+    #     scouting MCD and KO"). NEW names, so a population change: on their first run the scan
+    #     reads membership CHANGED 31 -> 33 (added KO, MCD) with an S1 cold start, both expected.
+    #     Not an era boundary (the TWST, EFA and BRK.B precedent); a cohort statistic quoted
+    #     across the first run date carries a composition split (DP-3C-ap). sector_map maps
+    #     MCD -> XLY and KO -> XLP from the first run. Both went ex-dividend 2026-12-01, before
+    #     their first row. Not in DP-V2's read (its arm closed 2026-11-27, DP-V26).
     #
     # ---- HISTORY, ERA W1 (kept: this block is the watchlist's only written record) ----
     # CORN — added 2026-08-14 to PREVENT AN E4 SUPPLY SHORTFALL.
