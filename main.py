@@ -119,7 +119,6 @@ PROMPT_VARIANT = "A-S1D2-B1-E1" if EDGAR_ENABLED else "A-S1D2-B1"
 WATCHLIST_SCOUT = [
     "GM",
     "UNH",
-    "VHT",
     "XLV",
     "O",
     "SPY",
@@ -205,6 +204,14 @@ WATCHLIST_SCOUT = [
     #     across the first run date carries a composition split (DP-3C-ap). sector_map maps
     #     MCD -> XLY and KO -> XLP from the first run. Both went ex-dividend 2026-12-01, before
     #     their first row. Not in DP-V2's read (its arm closed 2026-11-27, DP-V26).
+    #   REMOVED from the scout list 2026-12-02: VHT (Rob, 2026-12-02 14:10 CT: "It seems like VHT
+    #     should be cut"). It duplicates XLV: 87% overlap by weight, and since 2026-11-09 the bot
+    #     gave the two the same signal on 13 of 14 sessions with confidence correlated 0.86.
+    #     XLV stays: it is the SPDR sector fund sector_map already uses as UNH's backbone. A
+    #     population change: the first run without it reads membership CHANGED 33 -> 32 (-VHT);
+    #     DP-3C-ap composition split. Its last row is 2026-12-02. Its open cells are entered
+    #     UNGUARDED through 2026-12-31 (the +20d of that row) and its S1 state is pruned only
+    #     after that (the DP-3C-bt rule).
     #
     # ---- HISTORY, ERA W1 (kept: this block is the watchlist's only written record) ----
     # CORN — added 2026-08-14 to PREVENT AN E4 SUPPLY SHORTFALL.
@@ -251,7 +258,13 @@ WATCHLIST_SCOUT = [
 
 MONITOR_HOLDINGS = True
 QUOTE_RETRY_WAIT_S = 3      # DP-3C-at: one retry on an empty quote, then skip
-ENABLE_SUGGESTIONS = True   # Set False to skip the daily suggester call
+ENABLE_SUGGESTIONS = False  # Set False to skip the daily suggester call
+# DISABLED 2026-12-02 (Rob, 14:10 CT). The suggester cost about $0.019 a session, and its
+# portfolio summary misdescribed the holdings on 2026-12-01 and 12-02: SPYM called "leveraged"
+# and "2x", "zero technology exposure", and no fixed income (it cannot see fixed income) -- F-24.
+# It ran after every signal (STEP 5) and never fed a prompt, the watchlist or any instrument,
+# so turning it off changes no row and no era. ticker_suggester.py is unchanged; set True to
+# restore. logs\suggestions_history.txt stays as the record of what it said.
 
 NEWS_DAYS_BACK = 7
 NEWS_LIMIT     = 5
