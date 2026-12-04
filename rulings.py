@@ -1411,6 +1411,55 @@ RULINGS = {
               "the book changed, not the model; the gate-cleared ledger (CHECK 5) is "
               "unaffected."),
     ),
+    "DP-V26": dict(
+        dp="DP-V26",
+        question=("DP-V2's single read: where the arm closes, which rows are read, how a hit "
+                  "is scored and tested, what a result is called, and the mechanics (memo 6 "
+                  "set the endpoints, arms, n bar, direction and horizon, but no test and no "
+                  "numeric disposition bar)"),
+        status=("RULED (DELEGATED, Claude, best practice: a cleaner read) - the arm CLOSED at "
+                "signal date 2026-11-27, the first session n held (15 flip rows, 3 tickers, 6 "
+                "regen); 12-31 no longer applies. Primary: gate-cleared BUY, DEMANDING vs "
+                "UNDEMANDING + NEUTRAL, +5d; estimate on rows, one-sided Fisher on "
+                "de-overlapped windows at 0.05. SUPPORTED needs the direction, p <= 0.05, the "
+                "sign without regen and with each arm's largest ticker out; else NOT SHOWN or "
+                "NOT SUPPORTED. Read ONCE by dpv2_read.py (--counts, then --read on Rob's go, "
+                "on or after the 2026-12-07 evening)"),
+        open=False, ruled_on=dt.date(2026, 12, 2), effective=dt.date(2026, 12, 2),
+        doc="claude/DP-V2_ReadDesign_DP-V26_2026-12-02.md",
+        bar=("the read itself: SUPPORTED makes DP-V2 ELIGIBLE for an activation ruling, which "
+             "is Rob's (nothing activates; memo 7's costs stand); NOT SHOWN or NOT SUPPORTED "
+             "closes the arm, not re-read, not extended. No disposition if the population "
+             "checks fail: the tool refuses"),
+        note=("Rob, 2026-12-02 07:14 CT, verbatim: 'On the decision for the valuation test's "
+              "read, I authorize you to decide on the best practice for producing a cleaner "
+              "read.' Ruled about 07:30 CT, before the 09:30 run; no outcome was read. 07:42 CT, "
+              "verbatim: '1. no I haven't yet. 2. no this is good.' (no prior look at the class "
+              "x outcome cross; unamended). DIRECTION, against convenience twice: the close "
+              "keeps the regen caveat and excludes PWR 12-01, the only second DEMANDING name. "
+              "The asymmetric checks guard only a positive claim, so a null is likelier than "
+              "under a symmetric design (flagged). Implementation readings I-1..I-6 fixed "
+              "2026-12-04 in dpv2_read.py, before any outcome. Claude computes no class x "
+              "outcome cross before Rob's go. Reversible by Rob before the read, never after."),
+    ),
+    "DP-V27": dict(
+        dp="DP-V27",
+        question=("F-26: the prompt's volume line ('Volume: X (10-day avg: Y)', "
+                  "claude_signal.py) sets X, volume so far in the session about an hour after "
+                  "the open, beside Y, a full-day average, and nothing tells the model so. Fix "
+                  "it now, which is a Phase 4a prompt change, or defer"),
+        status=("RULED (Rob) - note it and defer: the fix is 4b-7 in Phase 4b batch 1. Phase "
+                "4a stays no-prompt-change. Until then a morning 'thin volume' flag is read as "
+                "the artifact by default"),
+        open=False, ruled_on=dt.date(2026, 12, 4), effective=dt.date(2026, 12, 4),
+        doc="claude/F26_VolumeLine_DP-V27_2026-12-04.md",
+        bar="none: a deferral; the fix is pre-registered as 4b-7",
+        note=("Rob, 2026-12-04 09:17 CT, verbatim: 'I am most concerned about The prompt shows "
+              "\"Volume: X (10-day avg: Y)\". X is volume so far today, about an hour in; Y is "
+              "a full-day average. Nothing tells the model that.' 09:23 CT, verbatim: 'It seems "
+              "like the best thing to do is to note it and be ready for the change in 4b'. No "
+              "prompt, gate or recorded row changes."),
+    ),
 }
 
 def status_of(key):

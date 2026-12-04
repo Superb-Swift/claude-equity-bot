@@ -131,6 +131,16 @@ DP-V17, 2026-11-21 (F-12; delegated the same message): PANEL 2f's REPORT FLAG
     +5 close or the expiry close is outside that window (report_timing). The
     flag is wording only: no number, class or gate reads it.
 
+DP-V26 / F-25, 2026-12-04 (DP-V26 delegated by Rob 2026-12-02 07:14 CT; claude/DP-V2_
+    ReadDesign_DP-V26_2026-12-02.md): DP-V2's ARM CLOSED at signal date 2026-11-27, the
+    first session at which its n condition held (DPV2_CLOSE). The 2026-12-31 stop no
+    longer applies. Section 4 now says so: it splits the flip count into the rows in the
+    read (dated on or before the close) and rows after it, tags each later row "after
+    close" (printed as context, never pooled with the read), and prints the read's
+    status from logs\\exit_readings.json (display only, fail-open). The per-session
+    class loop is lifted into dpv2_session_classes(), unchanged, so dpv2_read.py reads
+    the same classes this card prints. No class, gate, flip or count changes.
+
 WHAT IT DOES NOT DO
     It reads no return, breach, hit or +Nd cell. It modifies no gate, admits
     and rejects nothing, touches no workbook, no prompt, no endpoint, no
@@ -187,7 +197,9 @@ NEUTRAL_AT = 1.50
 DPV2_GATE = {"DEMANDING": 75, "NEUTRAL": 70, "UNDEMANDING": 65, "NO READ": 70}
 DPV2_BASE_GATE = 70
 DPV2_SINCE = dt.date(2026, 8, 24)      # first day the layer printed section 4
-DPV2_STOP = dt.date(2026, 12, 31)      # DP-V2 memo 6: withdrawn, not extended
+DPV2_STOP = dt.date(2026, 12, 31)      # DP-V2 memo 6; no longer applies: the arm closed (DP-V26)
+DPV2_CLOSE = dt.date(2026, 11, 27)     # DP-V26 (a): the arm closed at the first session n held
+DPV2_READ_INSTR = "DP-V2@read"          # DP-V26 (g): the one read, recorded by dpv2_read.py
 DPV2_MIN_ROWS, DPV2_MIN_TICKERS = 12, 3
 INSTALLED = dt.date(2026, 10, 14)      # rows on or before this are BACKFILLED
 DPV4_ON = dt.date(2026, 10, 24)        # DP-V4: the class reads 12-month ROE; earlier rows REBUILT
@@ -1204,6 +1216,54 @@ def _label_v8(d):
     return "rebuilt" if d < DPV8_ON else "live"
 
 
+def dpv2_session_classes(exhibits, basis, series, since, until):
+    """{date: {ticker: class}} for every exhibit session in [since, until], on
+    each basis the card prints, plus each session's r and the regenerated set.
+
+    LIFTED OUT OF build() 2026-12-04 (DP-V26 (b)), unchanged, so dpv2_read.py
+    reads the SAME classes the card prints: one row source, one class source.
+    The BUY on d was decided that morning: only filings public BEFORE d, and
+    (DP-V8) the 10-year yield dated before d. Returns
+    (cls_ttm, cls_9, cls_old, rate_of, regen)."""
+    cls_ttm, cls_9, cls_old, rate_of = {}, {}, {}, {}
+    regen = set()                                   # F-21: sessions whose exhibit was regenerated
+    for d, p in exhibits.items():
+        if since <= d <= until:
+            if is_regenerated(p):
+                regen.add(d)
+            r_, _ = parse_exhibit(p)
+            hd = headline_r(series, d)
+            rate_of[d] = hd["r"]
+            rb_ = rebase(r_, basis, d, strict=True, r=hd["r"])
+            cls_ttm[d] = {t: klass(f.get("ratio")) for t, f in rb_.items()}
+            if d < DPV8_ON:
+                cls_9[d] = {t: klass(f.get("ratio_9")) for t, f in rb_.items()}
+            if d < DPV4_ON:
+                cls_old[d] = {t: klass(f.get("ratio")) for t, f in r_.items()}
+    return cls_ttm, cls_9, cls_old, rate_of, regen
+
+
+def dpv2_read_status(path=None):
+    """F-25 (2026-12-04): one display line on DP-V2's single read. Reads the
+    authoritative exit readings file; DISPLAY ONLY and fail-open (an unreadable
+    file prints 'unknown', it never blocks the card). Nothing reads it back."""
+    try:
+        import rulings
+        path = path or rulings.EXIT_READINGS_PATH
+        if not os.path.exists(path):
+            return "NOT YET TAKEN (dpv2_read.py --counts, then --read once on Rob's go)"
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        rec = (data.get(DPV2_READ_INSTR) or [None])[0] if isinstance(data, dict) else None
+        if not rec:
+            return "NOT YET TAKEN (dpv2_read.py --counts, then --read once on Rob's go)"
+        det = rec.get("detail") or {}
+        return "TAKEN %s: %s (dpv2_read.py --reprint)" % (det.get("recorded_at") or rec.get("date"),
+                                                          det.get("disposition") or "?")
+    except Exception as exc:                                      # noqa: BLE001
+        return "unknown (exit readings file unreadable: %s)" % exc.__class__.__name__
+
+
 def dpv2_ledger(buy_rows, classes_by_date, label=_label_lastfy):
     """classes_by_date: {date: {ticker: class}}. Returns flips, unscored rows.
     A row on a session with no exhibit is NEVER counted. It is reported as
@@ -1938,23 +1998,8 @@ def build(date, root, log_path, quotes_path, tracker):
     L.append("-" * 100)
     L.append("4. DP-V2 COUNTERFACTUAL FLIP LEDGER -- COUNTS ONLY. No outcome is read here.")
     L.append("-" * 100)
-    cls_ttm, cls_9, cls_old, rate_of = {}, {}, {}, {}
-    regen = set()                                   # F-21: sessions whose exhibit was regenerated
-    for d, p in exhibits.items():
-        if DPV2_SINCE <= d <= date:
-            if is_regenerated(p):
-                regen.add(d)
-            r_, _ = parse_exhibit(p)
-            # the BUY on d was decided that morning: only filings public BEFORE d, and
-            # (DP-V8) the 10-year yield dated before d
-            hd = headline_r(series, d)
-            rate_of[d] = hd["r"]
-            rb_ = rebase(r_, basis, d, strict=True, r=hd["r"])
-            cls_ttm[d] = {t: klass(f.get("ratio")) for t, f in rb_.items()}
-            if d < DPV8_ON:
-                cls_9[d] = {t: klass(f.get("ratio_9")) for t, f in rb_.items()}
-            if d < DPV4_ON:
-                cls_old[d] = {t: klass(f.get("ratio")) for t, f in r_.items()}
+    cls_ttm, cls_9, cls_old, rate_of, regen = dpv2_session_classes(exhibits, basis, series,
+                                                                   DPV2_SINCE, date)
     flips, unscored, closed, closed_un, closed9, closed9_un = [], [], [], [], [], []
     if tracker:
         rows = [r for r in load_buy_rows(tracker, DPV2_SINCE) if r[0] <= date]
@@ -1968,23 +2013,29 @@ def build(date, root, log_path, quotes_path, tracker):
     L.append("  REBUILT point in time: only filings public before that session, the exhibit written that")
     L.append("  day, and the 10-year yield released before it (DP-V16, re-cut 2026-11-21).")
     for d, tk, c, cls, f, src in flips:
-        L.append("  %s  %-5s BUY %3.0f  %-11s %-14s %-8s r %s" % (d, tk, c, cls, f, src,
-                                                             fmt(rate_of.get(d), "{:.2f}%")))
+        L.append("  %s  %-5s BUY %3.0f  %-11s %-14s %-8s r %s%s" % (d, tk, c, cls, f, src,
+                                                             fmt(rate_of.get(d), "{:.2f}%"),
+                                                             "   after close" if d > DPV2_CLOSE else ""))
     if not flips:
         L.append("  no flip rows.")
     for d, tk, c, hint, pd_ in unscored:
         L.append("  %s  %-5s BUY %3.0f  UNSCORED -- no exhibit that session; %s on %s would flip it. "
-                 "Not counted [?]" % (d, tk, c, hint, pd_))
-    try:
-        import trading_calendar as cal
-        left = len(cal.sessions_between(date + dt.timedelta(days=1), DPV2_STOP))
-    except Exception:                                              # noqa: BLE001
-        left = None
+                 "Not counted [?]%s" % (d, tk, c, hint, pd_, "   after close" if d > DPV2_CLOSE else ""))
+    left = None                                     # F-25: no stop date applies after DP-V26
     tks = sorted({f[1] for f in flips})
-    L.append("  flip rows %d of %d needed   tickers %d of %d (%s)   stop %s%s" % (
-        len(flips), DPV2_MIN_ROWS, len(tks), DPV2_MIN_TICKERS, ", ".join(tks) or "none",
-        DPV2_STOP, ("   sessions left %d" % left) if left is not None else ""))
-    L.append("  If the n condition is unmet on %s, DP-V2 is WITHDRAWN, NOT EXTENDED (memo 6)." % DPV2_STOP)
+    in_read = [f for f in flips if f[0] <= DPV2_CLOSE]
+    after = [f for f in flips if f[0] > DPV2_CLOSE]
+    read_tks = sorted({f[1] for f in in_read})
+    read_regen = sum(1 for f in in_read if f[5] == "regen")
+    read_status = dpv2_read_status()
+    L.append("  ARM CLOSED at %s (DP-V26 (a)): the first session the n condition (%d rows on %d tickers)"
+             % (DPV2_CLOSE, DPV2_MIN_ROWS, DPV2_MIN_TICKERS))
+    L.append("  held. The %s stop no longer applies. The read's population is the rows dated %s .. %s:"
+             % (DPV2_STOP, DPV2_SINCE, DPV2_CLOSE))
+    L.append("  IN THE READ %d row(s), %d ticker(s) (%s), %d regen.   AFTER THE CLOSE %d row(s): context only,"
+             % (len(in_read), len(read_tks), ", ".join(read_tks) or "none", read_regen, len(after)))
+    L.append("  NEVER pooled with the read.   All rows printed: %d, %d ticker(s)." % (len(flips), len(tks)))
+    L.append("  DP-V2 READ: %s" % read_status)
     if regen:
         L.append("  regen = the session's exhibit was lost (11-05/11-06) and REGENERATED on 2026-11-30 from its")
         L.append("  own inputs, verified against that session's value card (F-21; R-a = (c), Rob, 11-30).")
@@ -2136,7 +2187,9 @@ def build(date, root, log_path, quotes_path, tracker):
                     dpv2=dict(basis="12-month at rRF + RPM (DP-V8)", flip_rows=len(flips), tickers=tks,
                               regen_rows=n_regen, regen_sessions=sorted(str(x) for x in regen),
                               needed_rows=DPV2_MIN_ROWS, needed_tickers=DPV2_MIN_TICKERS,
-                              stop=str(DPV2_STOP), sessions_left=left,
+                              stop=None, sessions_left=left, closed_on=str(DPV2_CLOSE),
+                              read_rows=len(in_read), read_tickers=read_tks, read_regen=read_regen,
+                              after_close_rows=len(after), read_status=read_status,
                               unscored=[dict(date=str(u[0]), ticker=u[1], conf=u[2], hint=u[3])
                                         for u in unscored],
                               rows=[dict(date=str(d), ticker=tk, conf=c, cls=cl, flip=f, source=s,
@@ -2430,10 +2483,17 @@ def _write_sheet(ws, snap):
     dp = snap["dpv2"]
     put(["DP-V2 counterfactual flip ledger -- COUNTS ONLY, no outcome read (%s)"
          % dp.get("basis", "last-FY")], f_sec)
-    put(["flip rows %d of %d needed | tickers %d of %d (%s) | stop %s | sessions left %s | "
-         "withdrawn, not extended, if unmet on the stop date" % (
-             dp["flip_rows"], dp["needed_rows"], len(dp["tickers"]), dp["needed_tickers"],
-             ", ".join(dp["tickers"]) or "none", dp["stop"], dp.get("sessions_left"))])
+    if dp.get("closed_on"):                         # F-25 (2026-12-04): the arm closed (DP-V26)
+        put(["ARM CLOSED at %s (DP-V26) | in the read %s row(s), %d ticker(s) (%s), %s regen | after the "
+             "close %s row(s), context only, never pooled | DP-V2 read: %s" % (
+                 dp["closed_on"], dp.get("read_rows"), len(dp.get("read_tickers") or []),
+                 ", ".join(dp.get("read_tickers") or []) or "none", dp.get("read_regen"),
+                 dp.get("after_close_rows"), dp.get("read_status"))])
+    else:
+        put(["flip rows %d of %d needed | tickers %d of %d (%s) | stop %s | sessions left %s | "
+             "withdrawn, not extended, if unmet on the stop date" % (
+                 dp["flip_rows"], dp["needed_rows"], len(dp["tickers"]), dp["needed_tickers"],
+                 ", ".join(dp["tickers"]) or "none", dp["stop"], dp.get("sessions_left"))])
     put(["Date", "Ticker", "BUY conf", "Class that day", "Flip", "Source", "r that day %"], f_hdr, fill_hdr)
     for x in dp["rows"]:
         put([x["date"], x["ticker"], x["conf"], x["cls"], x["flip"], x["source"], x.get("r")])
@@ -3123,6 +3183,27 @@ def _selftest():
     check("F-21: the marker changes no parse, class, card row or count",
           snap21["card"] == snap3["card"] and dp21["rows"] == dp3["rows"] and dp21["flip_rows"] == dp3["flip_rows"]
           and len(dp21["closed_9"]["rows"]) == len(dp3["closed_9"]["rows"]) and snap21["identity"] == snap3["identity"])
+    check("F-25: the footer says ARM CLOSED at 2026-11-27, splits read / after-close, prints no stop",
+          "ARM CLOSED at 2026-11-27 (DP-V26 (a))" in txt3 and "sessions left" not in txt3
+          and "WITHDRAWN, NOT EXTENDED" not in txt3 and "DP-V2 READ: " in txt3
+          and dp3["closed_on"] == "2026-11-27" and dp3["stop"] is None and dp3["sessions_left"] is None
+          and dp3["read_rows"] == len([x for x in dp3["rows"] if x["date"] <= "2026-11-27"])
+          and dp3["after_close_rows"] == 0)
+    _xr = os.path.join(tmp, "exit_readings_selftest.json")
+    with open(_xr, "w", encoding="utf-8") as fh:
+        json.dump({DPV2_READ_INSTR: [{"date": "2026-12-07", "pass": False, "detail": {
+            "recorded_at": "2026-12-07T18:00:00", "disposition": "NOT SHOWN"}}]}, fh)
+    check("F-25: the read status line reads the record (display only)",
+          dpv2_read_status(_xr) == "TAKEN 2026-12-07T18:00:00: NOT SHOWN (dpv2_read.py --reprint)"
+          and dpv2_read_status(os.path.join(tmp, "absent.json")).startswith("NOT YET TAKEN"))
+    with open(_xr, "w", encoding="utf-8") as fh:
+        fh.write("not json")
+    check("F-25: an unreadable record prints 'unknown', never blocks the card",
+          dpv2_read_status(_xr).startswith("unknown (exit readings file unreadable"))
+    _cl = {dt.date(2026, 11, 27): {"FTI": "UNDEMANDING"}, dt.date(2026, 12, 1): {"FTI": "UNDEMANDING"}}
+    _fl, _ = dpv2_ledger([(dt.date(2026, 11, 27), "FTI", 68.0), (dt.date(2026, 12, 1), "FTI", 68.0)], _cl)
+    check("F-25: a row after the close still prints in the ledger (context) and is split out of the read",
+          len(_fl) == 2 and sum(1 for f in _fl if f[0] <= DPV2_CLOSE) == 1)
     check("F-21 NEGATIVE: without the marker the same rows stay 'rebuilt', no regen note",
           dp3["closed_9"]["rows"][0]["source"] == "rebuilt" and dp3["regen_sessions"] == []
           and "regen =" not in txt3 and not is_regenerated(_p21))
