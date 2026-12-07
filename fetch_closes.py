@@ -89,13 +89,15 @@ def main() -> int:
 
     # One settlement rule for the project, not two.
     try:
-        from repair_outcome_close import market_settled
-        ok, why = market_settled(target)      # returns (settled_bool, explanation)
+        # AMENDED 2026-12-06 (DP-V28): the sourcing window, not bare settlement.
+        from repair_outcome_close import candle_close_ready
+        ok, why = candle_close_ready(target)  # returns (ok_bool, explanation)
         if ok is False and not a.force:
             print("ERROR: %s is not settled yet (%s). Sourcing a close from a "
                   "running session returns the last print, not the close."
                   % (target, why), file=sys.stderr)
-            print("       Wait for 16:15 ET, or pass --force if you know what you "
+            print("       Wait for the window named above (16:15-20:00 ET, or from 04:00 "
+                  "ET the next day; DP-V28), or pass --force if you know what you "
                   "are doing.", file=sys.stderr)
             return 2
         if ok is None:

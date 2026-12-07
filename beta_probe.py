@@ -140,6 +140,14 @@ def candles_from_json(js, today):
         d = dt.datetime.fromtimestamp(ts / 1000, tz=dt.timezone.utc).date()
         if d >= today:
             continue
+        # ADDED 2026-12-06 (DP-V28): a candle dated on a non-session day (a
+        # calendar-dated 23/5 overnight print) would be a false daily return
+        # here and, on a Sunday, the ISO week's "last close". Dropped, printed.
+        if not TC.is_trading_day(d):
+            print("[beta_probe] FINDING: %s daily candle dated %s (%s) is not an NYSE "
+                  "session -- dropped (DP-V28; a calendar-dated overnight print?)"
+                  % ((js or {}).get("symbol", "?"), d, d.strftime("%a")))
+            continue
         out[d] = {"date": d, "open": c.get("open"), "high": c.get("high"),
                   "low": c.get("low"), "close": float(close)}
     return [out[d] for d in sorted(out)]
@@ -793,6 +801,26 @@ def selftest():
                       {"datetime": ms(today), "open": 1, "high": 2, "low": 0.5, "close": 9.9}]}
     cs = candles_from_json(js, today)
     ok("candles: today's in-progress candle dropped", len(cs) == 2 and cs[-1]["close"] == 1.6)
+
+    # 14b (DP-V28, 2026-12-06) a candle dated on a Sunday -- a calendar-dated
+    # 23/5 overnight print -- is dropped, printed, and never becomes the ISO
+    # week's last close. 11-15 is a Sunday; its week (ISO 46) is 11-09..11-15.
+    js_sun = {"symbol": "TST", "candles": [
+        {"datetime": ms(dt.date(2026, 11, 13)), "open": 1, "high": 2, "low": 0.5, "close": 1.4},
+        {"datetime": ms(dt.date(2026, 11, 15)), "open": 1, "high": 2, "low": 0.5, "close": 7.7}] + js["candles"]}
+    _buf = io.StringIO()
+    _so, sys.stdout = sys.stdout, _buf
+    try:
+        cs_sun = candles_from_json(js_sun, today)
+    finally:
+        sys.stdout = _so
+    ok("candles: a Sunday-dated candle is dropped (DP-V28)",
+       [c["date"] for c in cs_sun] == [dt.date(2026, 11, 13), dt.date(2026, 11, 16), dt.date(2026, 11, 17)])
+    ok("candles: the Sunday drop is printed as a FINDING naming the symbol",
+       "FINDING: TST daily candle dated 2026-11-15 (Sun)" in _buf.getvalue(), _buf.getvalue()[:90])
+    wk_sun = weekly_closes(cs_sun, today)
+    ok("candles: week 46 closes on Friday 11-13, not the Sunday print",
+       any(w["date"] == dt.date(2026, 11, 13) and w["close"] == 1.4 for w in wk_sun))
 
     # 15 cross-check disagreement
     z, v = cross_check({"beta": 1.0, "se": 0.05}, {"beta": 1.4, "se": 0.10})

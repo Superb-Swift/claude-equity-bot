@@ -159,8 +159,9 @@ def recorded_close(rows, idx, dates, tkr, on_date):
 
 
 # ----------------------------------------------------------------- fetching
-def market_settled(on_date):
+def market_settled(on_date, now=None):
     """Is `on_date`'s regular session over? (settled_bool, explanation).
+    `now` (an aware datetime) is for selftests; the default is the ET clock.
 
     WHY THIS GATE EXISTS. The daily-candle endpoint returns a candle for the
     CURRENT session while it is still running, and its 'close' field is then
@@ -175,11 +176,18 @@ def market_settled(on_date):
     in-progress print into a column labelled 'close' would reproduce that by
     machine, faster and with more authority.
 
+    THIS FUNCTION ANSWERS ONLY "HAS THE SESSION CLOSED?" -- the question
+    outcome_sanity Check G and chain_check ask. Whether a close may be SOURCED
+    from the candle at this hour is candle_close_ready() below (DP-V28).
+
     THE RULE'S CLOCK IS ET, THE OPERATOR'S IS CT, so every time this
     function reports is stamped in both. US Central is always exactly one
     hour behind US Eastern - the two zones change on the same dates - so
     16:15 ET is 15:15 CT in summer and in winter alike. Read the CT figure;
     the ET one is what the rule is written against.
+    AMENDED 2026-12-06 (DP-V28): the date comparison is in ET too. It was the
+    machine's date (CT), so from 23:00 to 24:00 CT -- already the next day in
+    ET -- today's session read NOT settled (the ET clock said 00:xx < 16:15).
 
     Degrades safely: if the zone database is unavailable (a bare Windows
     python with no tzdata), settlement cannot be established and the answer
@@ -187,32 +195,101 @@ def market_settled(on_date):
     requirements.txt for exactly this reason; 2026-09-17 was the first run
     to hit it.
     """
-    today = datetime.date.today()
-    if on_date < today:
-        return True, "prior session"
-    if on_date > today:
-        return False, "%s is in the future" % on_date
     try:
         from zoneinfo import ZoneInfo
-        now_et = datetime.datetime.now(ZoneInfo("America/New_York"))
+        et = ZoneInfo("America/New_York")
     except Exception:                                          # noqa: BLE001
+        today = datetime.date.today()
+        if on_date < today:
+            return True, "prior session"
+        if on_date > today:
+            return False, "%s is in the future" % on_date
         return False, ("today's session - settlement UNVERIFIABLE (no zone "
                        "database available to check the ET clock; fix with "
                        "'pip install tzdata')")
-    stamp = "%s ET / %s CT" % (
-        now_et.strftime("%H:%M"),
-        (now_et - datetime.timedelta(hours=1)).strftime("%H:%M"))
-    if (now_et.hour, now_et.minute) >= (16, 15):
+    now_et = now.astimezone(et) if now is not None else datetime.datetime.now(et)
+    if on_date < now_et.date():
+        return True, "prior session"
+    if on_date > now_et.date():
+        return False, "%s is in the future" % on_date
+    stamp = _stamp(now_et)
+    if (now_et.hour, now_et.minute) >= SETTLE_FROM_ET:
         return True, "today's session, settled at %s" % stamp
     return False, ("today's session, NOT settled - it is %s; the regular "
                    "session ends 16:00 ET / 15:00 CT and closes are entered "
                    "from 16:15 ET / 15:15 CT" % stamp)
 
 
+# The sourcing window, in ET (the rule's clock; CT is always ET - 1h).
+SETTLE_FROM_ET = (16, 15)      # 2026-08-26: the regular session's close has printed
+SAME_DAY_UNTIL_ET = (20, 0)    # DP-V28 (2026-12-06): after-hours ends; 23/5 opens 21:00 ET
+FINAL_FROM_ET = (4, 0)         # DP-V28: next calendar day, once the overnight session ends
+
+
+def _stamp(now_et):
+    return "%s ET / %s CT" % (now_et.strftime("%H:%M"),
+                              (now_et - datetime.timedelta(hours=1)).strftime("%H:%M"))
+
+
+def candle_close_ready(on_date, now=None):
+    """ADDED 2026-12-06 (DP-V28, 23/5 trading). May `on_date`'s close be SOURCED
+    from Schwab's daily candle now? (ok_bool, explanation).
+
+    From Sunday 2026-12-06 the exchanges run an overnight session, 21:00-04:00
+    ET (20:00-03:00 CT), whose trades belong to the NEXT trading day. Whether
+    Schwab's daily candle for a session can carry those prints is not known
+    [?]; F-19 already shows the same-evening candle carrying after-hours
+    prints, worse the later the entry. So a settled session's close is
+    sourced in two windows only:
+      * the same evening, 16:15-20:00 ET (15:15-19:00 CT): the 16:15 start is
+        unchanged; the end is the close of the after-hours session;
+      * from 04:00 ET (03:00 CT) the next calendar day, once the overnight
+        session that follows the close has ended (the next-morning entry).
+    Between them the answer is HELD, with the reason. The session must also
+    have closed (market_settled), so before 16:15 ET the answer is unchanged.
+    Friday evenings are held the same way though no overnight session follows
+    them: one rule, stricter, never looser.
+    """
+    settled, why = market_settled(on_date, now)
+    if not settled:
+        return False, why
+    try:
+        from zoneinfo import ZoneInfo
+        et = ZoneInfo("America/New_York")
+    except Exception:                                          # noqa: BLE001
+        # market_settled() answered True without a zone database only for a
+        # session before the machine's today. Yesterday's could still be in
+        # its overnight hold, so only two days back is safe.
+        if on_date < datetime.date.today() - datetime.timedelta(days=1):
+            return True, why
+        return False, ("%s - the DP-V28 overnight hold is UNVERIFIABLE (no "
+                       "zone database; fix with 'pip install tzdata')" % on_date)
+    now_et = now.astimezone(et) if now is not None else datetime.datetime.now(et)
+
+    def at(day, hm):
+        return datetime.datetime(day.year, day.month, day.day, hm[0], hm[1], tzinfo=et)
+
+    same_day_until = at(on_date, SAME_DAY_UNTIL_ET)
+    final_from = at(on_date + datetime.timedelta(days=1), FINAL_FROM_ET)
+    if now_et >= final_from:
+        return True, why
+    if now_et < same_day_until:
+        return True, ("%s (same-evening window 16:15-20:00 ET / 15:15-19:00 CT, "
+                      "DP-V28)" % why)
+    return False, ("%s HELD (DP-V28) - it is %s, past the same-evening window "
+                   "(16:15-20:00 ET / 15:15-19:00 CT). The 23/5 overnight session "
+                   "(21:00-04:00 ET) belongs to the next trade date, and whether "
+                   "Schwab's candle for %s carries its prints is not known. Enter "
+                   "it from 04:00 ET / 03:00 CT (the next-morning entry)"
+                   % (on_date, _stamp(now_et), on_date))
+
+
 def fetch_daily_closes(ticker, quiet=False):
     """{date: close} for every daily candle the Schwab feed returns (~1 year),
     INCLUDING the current session's candle. The caller must gate on
-    market_settled() before trusting the newest one. Returns {} on failure.
+    candle_close_ready() (DP-V28; market_settled() before 2026-12-06) before
+    trusting the newest one. Non-session candles are dropped (DP-V28).
+    Returns {} on failure.
 
     Split out of fetch_close() on 2026-09-16 so enter_closes.py and
     fetch_closes.py share one fetch and one dating rule.
@@ -244,8 +321,13 @@ def fetch_daily_closes(ticker, quiet=False):
         # is correct everywhere; local dating is correct only west of UTC and
         # silently shifts every candle one day back anywhere east of it. Same
         # rule as schwab_client.get_price_history().
-        seen[datetime.datetime.fromtimestamp(
-            ts / 1000, tz=datetime.timezone.utc).date()] = float(close)
+        cdate = datetime.datetime.fromtimestamp(ts / 1000, tz=datetime.timezone.utc).date()
+        # ADDED 2026-12-06 (DP-V28): a candle dated on a non-session day (a
+        # calendar-dated 23/5 overnight print) is dropped with a FINDING line.
+        # Same rule and same message as get_price_history().
+        if not schwab_client.is_session_candle(cdate, ticker, "repair_outcome_close"):
+            continue
+        seen[cdate] = float(close)
     if not seen and not quiet:
         print("  [schwab] no candles returned for %s" % ticker)
     return seen
@@ -657,7 +739,7 @@ def main():
         close = float(args.price)
         print("  SOURCE: manual override --price %.4f" % close)
     else:
-        settled, why = market_settled(target)
+        settled, why = candle_close_ready(target)      # DP-V28: the sourcing window
         print("  SETTLEMENT: %s" % why)
         if not settled and not args.force:
             print("-" * 78)
@@ -665,7 +747,8 @@ def main():
             print("  an unsettled session, and its 'close' is the last print, not the")
             print("  close. Writing that into a column labelled 'close' is the same")
             print("  defect this module exists to repair (NTR 08-25 / JPM 08-26).")
-            print("  Re-run after 16:15 ET, or pass --price with a verified close.")
+            print("  Re-run inside the window named above (16:15-20:00 ET, or from 04:00 ET")
+            print("  the next day - DP-V28), or pass --price with a verified close.")
             print("=" * 78)
             return 1
         if not settled and args.force:

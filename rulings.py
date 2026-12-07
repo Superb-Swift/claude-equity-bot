@@ -1460,6 +1460,38 @@ RULINGS = {
               "like the best thing to do is to note it and be ready for the change in 4b'. No "
               "prompt, gate or recorded row changes."),
     ),
+    "DP-V28": dict(
+        dp="DP-V28",
+        question=("F-27: 23/5 trading from Sun 2026-12-06 21:00 ET (20:00 CT). Overnight "
+                  "prints (21:00-04:00 ET) belong to the NEXT trade date; whether Schwab's "
+                  "daily candles date them by trade date or by calendar day is not known. "
+                  "Exposed: the evening close entry (F-19's channel and names) and every "
+                  "candle reader with no session-calendar check (H1, trail5d, WS1, beta, "
+                  "fetch_daily_closes). Also: 4b-7's volume basis is unstated"),
+        status=("RULED (Rob) - implement the recommendations: (1) a daily candle dated on a "
+                "non-session day is dropped with a FINDING in get_price_history, "
+                "fetch_daily_closes and beta_probe (trading_calendar.is_trading_day; output "
+                "unchanged on ordinary data); (2) a close is SOURCED only 16:15-20:00 ET "
+                "(15:15-19:00 CT) the same evening or from 04:00 ET (03:00 CT) the next day "
+                "(repair_outcome_close.candle_close_ready; market_settled keeps its question); "
+                "(3) candle_probe.py, read-only, answers dating, the extended-hours flag, "
+                "official closes, the volume basis; (4) 4b-7's volume basis is pinned before "
+                "any 4b row. Not an era boundary; Phase 4a stays no-prompt-change"),
+        open=False, ruled_on=dt.date(2026, 12, 6), effective=dt.date(2026, 12, 6),
+        doc="claude/F27_23-5Trading_DP-V28_2026-12-06.md",
+        bar=("none for the guards (each is shown to reject its negative case in --selftest). "
+             "F-19's standing choice (evening window vs next-morning entry) stays Rob's, "
+             "decided from candle_probe's Q1/Q3 after 12-07; the morning entry is safe only "
+             "if Schwab dates overnight prints by trade date"),
+        note=("Rob, 2026-12-06 16:59 CT, verbatim: 'Let's implement your recommendations so "
+              "we can be most prepared for the substantive change.' Ruled before the first "
+              "23/5 session and before any 23/5 data was seen. Prompt bytes change only if a "
+              "non-session candle appears, and then the guard keeps the pre-23/5 content. "
+              "Ride-along fix, recorded: market_settled compares ET dates (23:00-24:00 CT "
+              "had read today's session as NOT settled). DATED SELF-CORRECTION: Claude's "
+              "12-06 reply called the next-morning entry 'the robust one'; that holds only "
+              "under trade-date dating, which is [?] until candle_probe reads it."),
+    ),
 }
 
 def status_of(key):

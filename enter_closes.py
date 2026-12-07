@@ -109,12 +109,24 @@ PLAUS_PCT = 12.0
 LOG_TOL = 0.0051        # a 2dp log print against a full-precision close
 
 
-def last_settled_session(now_date=None):
+def last_settled_session(now_date=None, now=None):
+    """The newest session whose close may be entered now. `now` (an aware
+    datetime) is passed through to market_settled() for selftests (DP-V28)."""
     d = now_date or datetime.date.today()
     if not cal.is_trading_day(d):
         return cal.prior_session(d)
-    ok, _ = roc.market_settled(d)
+    ok, _ = roc.candle_close_ready(d, now)          # DP-V28: the sourcing window
     return d if ok else cal.prior_session(d)
+
+
+def today_not_entered_note(last, now_date=None, now=None):
+    """ADDED 2026-12-06 (DP-V28). When today is a session and is NOT the target,
+    say why -- so an evening HELD by the 20:00 ET cap reads as held, not as
+    'nothing to enter'. Returns None when there is nothing to say."""
+    d = now_date or datetime.date.today()
+    if not cal.is_trading_day(d) or last == d:
+        return None
+    return "today's session (%s) is not entered: %s" % (d, roc.candle_close_ready(d, now)[1])
 
 
 def read_csv(path):
@@ -429,6 +441,9 @@ def main(argv=None):
     print("ENTER OUTCOME CLOSES - %s   [%s]" % (label, "APPLY" if args.apply else "DRY RUN"))
     print("=" * 78)
     print("  master : %s" % args.tracker)
+    note = today_not_entered_note(last) if not args.date else None
+    if note:
+        print("  NOTE   : %s" % note)
     if not targets:
         print("  Every settled session's cells are filled. Nothing to enter.")
         print("=" * 78)
@@ -439,7 +454,7 @@ def main(argv=None):
         if not cal.is_trading_day(t):
             print("  REFUSED: %s is not an NYSE session." % t)
             return 2
-        settled, why = roc.market_settled(t)
+        settled, why = roc.candle_close_ready(t)       # DP-V28: the sourcing window
         if not settled:
             print("  settlement (%s): %s" % (t, why))
             print("  REFUSED: a close cannot be entered for a session that has not")
@@ -448,7 +463,7 @@ def main(argv=None):
             print("  override it.")
             print("=" * 78)
             return 1
-    print("  settlement: %s" % ("; ".join("%s %s" % (t, roc.market_settled(t)[1])
+    print("  settlement: %s" % ("; ".join("%s %s" % (t, roc.candle_close_ready(t)[1])
                                           for t in targets[-3:])))
 
     # ---- source ------------------------------------------------------------
@@ -666,6 +681,82 @@ def selftest():
         desc = roc.describe_missing(["K%d" % n for n in range(3001, 3031)] + ["N3001"])
         ok = "3001-3030" in desc and desc.startswith("31 cell(s)")
         print("  [%s] absent cells described as a row range" % ("PASS" if ok else "FAIL")); ok or fails.append("cells-desc")
+
+        # 9. DP-V28 (2026-12-06, 23/5): the settlement window, at its edges.
+        #    Mon 2026-12-07 is the first trade date of the new hours.
+        from zoneinfo import ZoneInfo
+        ET = ZoneInfo("America/New_York")
+        mon, tue = datetime.date(2026, 12, 7), datetime.date(2026, 12, 8)
+
+        def at(d, h, m):
+            return datetime.datetime(d.year, d.month, d.day, h, m, tzinfo=ET)
+
+        cases = [  # (label, on_date, now ET, expected settled, text it must carry)
+            ("16:14 ET (15:14 CT) not settled", mon, at(mon, 16, 14), False, "NOT settled"),
+            ("16:15 ET (15:15 CT) settled", mon, at(mon, 16, 15), True, "same-evening window"),
+            ("19:59 ET (18:59 CT) settled", mon, at(mon, 19, 59), True, "same-evening window"),
+            ("20:00 ET (19:00 CT) HELD", mon, at(mon, 20, 0), False, "HELD (DP-V28)"),
+            ("20:57 ET (19:57 CT, the 12-03 entry time) HELD", mon, at(mon, 20, 57), False, "HELD"),
+            ("00:30 ET Tue (23:30 CT Mon) HELD", mon, at(tue, 0, 30), False, "HELD"),
+            ("03:59 ET Tue HELD", mon, at(tue, 3, 59), False, "HELD"),
+            ("04:00 ET Tue (03:00 CT) prior session", mon, at(tue, 4, 0), True, "prior session"),
+            ("08:27 ET Tue (07:27 CT, the morning entry) prior session", mon, at(tue, 8, 27), True, "prior session"),
+            ("a future session", tue, at(mon, 17, 0), False, "future"),
+            ("an old session", datetime.date(2026, 11, 30), at(mon, 21, 0), True, "prior session"),
+        ]
+        for label, d, now, want, text in cases:
+            got, why = roc.candle_close_ready(d, now)
+            ok = got is want and text in why
+            print("  [%s] settle %s" % ("PASS" if ok else "FAIL", label)); ok or fails.append("settle " + label)
+
+        # The "has it closed?" question is NOT capped: Check G and chain_check ask
+        # it, and a cell entered at 16:20 must not read unsettled at 21:00.
+        ok = roc.market_settled(mon, at(mon, 20, 57))[0] is True
+        print("  [%s] market_settled at 20:57 ET still True (Check G unaffected)" % ("PASS" if ok else "FAIL")); ok or fails.append("g-unaffected")
+        # Ride-along fix: 23:30 CT Monday is 00:30 ET Tuesday. The old code
+        # compared the machine's date (Mon) with the ET hour (00:30 < 16:15)
+        # and called Monday NOT settled; ET dates call it a prior session.
+        ok = roc.market_settled(mon, at(tue, 0, 30)) == (True, "prior session")
+        print("  [%s] market_settled 23:30 CT Monday -> prior session (ET dates)" % ("PASS" if ok else "FAIL")); ok or fails.append("et-dates")
+
+        # NEGATIVE CONTROL: the pre-DP-V28 rule had no upper edge, so it called
+        # 20:57 ET settled. The case above can therefore fail.
+        old_rule = lambda now: (now.hour, now.minute) >= (16, 15)     # noqa: E731
+        ok = old_rule(at(mon, 20, 57)) is True
+        print("  [%s] NEGATIVE CONTROL: the old rule settles 20:57 ET" % ("PASS" if ok else "FAIL")); ok or fails.append("settle-neg")
+
+        # 10. A held evening names itself instead of 'nothing to enter'.
+        last = last_settled_session(mon, at(mon, 21, 30))
+        note = today_not_entered_note(last, mon, at(mon, 21, 30))
+        ok = last == cal.prior_session(mon) and note and "HELD" in note
+        print("  [%s] held evening -> target %s, NOTE printed" % ("PASS" if ok else "FAIL", last)); ok or fails.append("held-note")
+        ok = today_not_entered_note(last_settled_session(mon, at(mon, 17, 0)), mon, at(mon, 17, 0)) is None
+        print("  [%s] inside the window -> today is the target, no NOTE" % ("PASS" if ok else "FAIL")); ok or fails.append("window-nonote")
+
+        # 11. fetch_daily_closes drops a non-session candle (DP-V28), stub client.
+        import schwab_client as _sc
+        ms = lambda d: int(datetime.datetime(d.year, d.month, d.day, 6, 0,       # noqa: E731
+                                             tzinfo=datetime.timezone.utc).timestamp() * 1000)
+
+        class _R:
+            def json(self):
+                return {"candles": [{"datetime": ms(datetime.date(2026, 12, 4)), "close": 10.0},
+                                    {"datetime": ms(datetime.date(2026, 12, 6)), "close": 66.0},
+                                    {"datetime": ms(mon), "close": 11.0}]}
+
+        class _C:
+            def get_price_history_every_day(self, sym, **kw):
+                return _R()
+
+        real_gc = _sc.get_client
+        _sc.get_client = lambda: _C()
+        try:
+            got = roc.fetch_daily_closes("TST", quiet=True)
+        finally:
+            _sc.get_client = real_gc
+        ok = sorted(got) == [datetime.date(2026, 12, 4), mon] and got[mon] == 11.0
+        print("  [%s] fetch_daily_closes drops the Sunday candle -> %s" % ("PASS" if ok else "FAIL",
+                                                                          [str(k) for k in sorted(got)])); ok or fails.append("fetch-sunday")
     finally:
         log_closes = real_log_closes
     print("  enter_closes selftest: %s" % ("ALL PASS" if not fails else "FAIL " + ", ".join(fails)))

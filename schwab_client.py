@@ -229,6 +229,60 @@ def get_quote(ticker: str) -> dict:
 # PRICE HISTORY  (H1 — prior-5-day price input)
 # =============================================================================
 
+# TRADING-DAY CANDLE GUARD (DP-V28, 2026-12-06). From Sunday 2026-12-06 the
+# exchanges trade 23/5: an overnight session 21:00-04:00 ET (20:00-03:00 CT)
+# whose trades belong to the NEXT trading day. Whether Schwab's daily candles
+# follow that trade-date rule or the calendar is not known [?]. If they follow
+# the calendar, the first overnight print creates a candle dated Sunday
+# 2026-12-06, and the completed-sessions filter alone (cdate < today) admits
+# it as a session -- into H1, the damper's trail5d and the WS1 blends.
+# The rule is trading_calendar.is_trading_day(), the project's one session
+# calendar. A candle dated on any other day is dropped and printed as a
+# FINDING, never silently. On ordinary data nothing is dropped, so the output
+# is identical to the pre-DP-V28 code (proved in --selftest).
+try:
+    import trading_calendar as _TC
+except Exception:                      # pragma: no cover
+    _TC = None
+
+
+def is_session_candle(cdate, ticker="?", source="schwab_client") -> bool:
+    """True when `cdate` is an NYSE session (DP-V28). Otherwise print a
+    FINDING naming the ticker and the date, and return False. Without
+    trading_calendar the candle is kept (the pre-DP-V28 behaviour) and that is
+    printed too: a guard that cannot run says so."""
+    if _TC is None:
+        print(f"[{source}] WARNING: trading_calendar not importable -- {ticker} "
+              f"candle {cdate} NOT checked against the session calendar "
+              f"(DP-V28 guard off).")
+        return True
+    if _TC.is_trading_day(cdate):
+        return True
+    print(f"[{source}] FINDING: {ticker} daily candle dated {cdate} "
+          f"({cdate:%a}) is not an NYSE session -- dropped (DP-V28; a "
+          f"calendar-dated overnight print?)")
+    return False
+
+
+def completed_session_closes(candles, today, ticker="?") -> list:
+    """Schwab daily candles -> [{"date", "close"}] for COMPLETED NYSE sessions,
+    in feed order. Split out of get_price_history() on 2026-12-06 (DP-V28) so
+    the filter can be tested offline; the dating rule is unchanged."""
+    closes = []
+    for c in candles:
+        ts = c.get("datetime")
+        close = c.get("close")
+        if ts is None or close is None:
+            continue
+        # Schwab candle 'datetime' is epoch milliseconds, stamped in a
+        # market-side zone. Date it in UTC and compare against the
+        # market's own 'today' -- never the machine's local date.
+        cdate = datetime.fromtimestamp(ts / 1000, tz=timezone.utc).date()
+        if cdate < today and is_session_candle(cdate, ticker):   # completed sessions only
+            closes.append({"date": cdate.isoformat(), "close": close})
+    return closes
+
+
 def get_price_history(ticker: str, days: int = 5) -> list:
     """
     Fetch the prior `days` COMPLETED daily closes for a ticker.
@@ -252,18 +306,7 @@ def get_price_history(ticker: str, days: int = 5) -> list:
         candles = response.json().get("candles", [])
 
         today = datetime.now(_MARKET_TZ).date()
-        closes = []
-        for c in candles:
-            ts = c.get("datetime")
-            close = c.get("close")
-            if ts is None or close is None:
-                continue
-            # Schwab candle 'datetime' is epoch milliseconds, stamped in a
-            # market-side zone. Date it in UTC and compare against the
-            # market's own 'today' -- never the machine's local date.
-            cdate = datetime.fromtimestamp(ts / 1000, tz=timezone.utc).date()
-            if cdate < today:                 # completed sessions only
-                closes.append({"date": cdate.isoformat(), "close": close})
+        closes = completed_session_closes(candles, today, ticker)
 
         # The docstring promises the in-progress candle is excluded. Say so
         # out loud rather than trusting it: this is the exact condition that
@@ -420,3 +463,130 @@ def get_all_portfolios() -> list:
             portfolios.append(portfolio)
 
     return portfolios
+
+
+# =============================================================================
+# SELFTEST (ADDED 2026-12-06, DP-V28) -- offline: a stub client, no network,
+# no token. Run: python schwab_client.py --selftest
+# =============================================================================
+
+def _selftest() -> int:
+    import contextlib
+    import datetime as _dt
+    import io
+    global get_client, _TC
+
+    try:
+        from zoneinfo import ZoneInfo
+        ct = ZoneInfo("America/Chicago")
+    except Exception:                  # pragma: no cover
+        print("  selftest needs zoneinfo/tzdata"); return 1
+
+    def candle(d, close):
+        # Schwab stamps a daily candle at midnight US/Central (2026-09-16 note).
+        ts = _dt.datetime(d.year, d.month, d.day, tzinfo=ct).timestamp() * 1000
+        return {"datetime": int(ts), "close": close}
+
+    def old_filter(candles, today):
+        # The pre-DP-V28 rule, verbatim in effect: completed by date only.
+        out = []
+        for c in candles:
+            if c.get("datetime") is None or c.get("close") is None:
+                continue
+            cd = datetime.fromtimestamp(c["datetime"] / 1000, tz=timezone.utc).date()
+            if cd < today:
+                out.append({"date": cd.isoformat(), "close": c["close"]})
+        return out
+
+    def run(fn, *a):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            got = fn(*a)
+        return got, buf.getvalue()
+
+    D = _dt.date
+    fails = []
+
+    def chk(name, cond, detail=""):
+        print("  [%s] %s%s" % ("PASS" if cond else "FAIL", name, ("  " + detail) if detail else ""))
+        if not cond:
+            fails.append(name)
+
+    week = [D(2026, 11, 30), D(2026, 12, 1), D(2026, 12, 2), D(2026, 12, 3), D(2026, 12, 4)]
+    mon = D(2026, 12, 7)
+    clean = [candle(d, 100.0 + i) for i, d in enumerate(week)] + [candle(mon, 999.0)]
+
+    # 1. Ordinary data: identical to the old rule (the prompt does not change).
+    got, out = run(completed_session_closes, clean, mon, "TST")
+    chk("clean week: identical to the pre-DP-V28 filter", got == old_filter(clean, mon) and len(got) == 5)
+    chk("clean week: nothing printed", out == "", repr(out[:80]))
+    chk("in-progress Monday candle still excluded", all(r["date"] != "2026-12-07" for r in got))
+
+    # 2. A Sunday-dated candle (a calendar-dated 23/5 overnight print).
+    sun = clean[:5] + [candle(D(2026, 12, 6), 555.0)] + clean[5:]
+    chk("NEGATIVE CONTROL: the old rule admits the Sunday candle",
+        any(r["date"] == "2026-12-06" for r in old_filter(sun, mon)))
+    got, out = run(completed_session_closes, sun, mon, "TST")
+    chk("Sunday candle dropped", all(r["date"] != "2026-12-06" for r in got) and len(got) == 5)
+    chk("Sunday drop printed as a FINDING", "FINDING: TST daily candle dated 2026-12-06 (Sun)" in out, repr(out[:100]))
+    chk("H1 window after the drop ends on Friday 12-04", got[-1]["date"] == "2026-12-04")
+
+    # 3. A holiday-dated candle (Thanksgiving 2026-11-26) is dropped as well.
+    hol = [candle(D(2026, 11, 25), 90.0), candle(D(2026, 11, 26), 91.0), candle(D(2026, 11, 27), 92.0)]
+    got, out = run(completed_session_closes, hol, D(2026, 11, 30), "TST")
+    chk("holiday candle dropped, both neighbours kept",
+        [r["date"] for r in got] == ["2026-11-25", "2026-11-27"] and "FINDING" in out)
+
+    # 4. End to end through get_price_history(), with a stub client, against
+    #    the real market 'today' (the function reads the clock itself).
+    real_today = datetime.now(_MARKET_TZ).date()
+    sess, d = [], real_today
+    while len(sess) < 6:
+        d = _TC.prior_session(d)
+        sess.append(d)
+    sess.reverse()
+    wknd = sess[-1] + _dt.timedelta(days=1)
+    while wknd.weekday() < 5 and wknd < real_today:
+        wknd += _dt.timedelta(days=1)
+    feed = [candle(x, 50.0 + i) for i, x in enumerate(sess)]
+    if wknd < real_today and wknd.weekday() >= 5:
+        feed.append(candle(wknd, 77.0))
+    feed.append(candle(real_today, 88.0))
+
+    class _Resp:
+        def json(self):
+            return {"candles": feed}
+
+    class _Client:
+        def get_price_history_every_day(self, sym, **kw):
+            return _Resp()
+
+    real_get_client = get_client
+    get_client = lambda: _Client()                    # noqa: E731
+    try:
+        got, out = run(get_price_history, "TST", 5)
+    finally:
+        get_client = real_get_client
+    chk("get_price_history: the last 5 sessions, oldest first",
+        [r["date"] for r in got] == [x.isoformat() for x in sess[-5:]], str([r["date"] for r in got]))
+    chk("get_price_history: today's candle never reaches H1", all(r["date"] < real_today.isoformat() for r in got))
+
+    # 5. Degrade: without trading_calendar the candle is kept AND that is said.
+    real_tc = _TC
+    _TC = None
+    try:
+        got, out = run(completed_session_closes, sun, mon, "TST")
+    finally:
+        _TC = real_tc
+    chk("no calendar: old behaviour, with a printed WARNING",
+        got == old_filter(sun, mon) and "DP-V28 guard off" in out)
+
+    print("  schwab_client selftest: %s" % ("ALL PASS" if not fails else "FAIL " + ", ".join(fails)))
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    import sys as _sys
+    if "--selftest" in _sys.argv:
+        _sys.exit(_selftest())
+    print("schwab_client.py is a library. Run: python schwab_client.py --selftest")

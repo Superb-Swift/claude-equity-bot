@@ -43,7 +43,10 @@ REM AMENDED 2026-11-19 (DP-V13): portfolio_risk (step 8; 27 offline fixture chec
 REM no account read, no network).
 REM AMENDED 2026-12-04 (DP-V26): dpv2_read (DP-V2's one read; SYNTHETIC outcomes
 REM only, never the master; its read record is written to a temp folder).
-for %%T in (episodes advisory_guard trail_basis_audit shadow_damper signal_scan band_price implied_return value_anchor xbrl_sweep edgar_client value_card e4_counter outcome_sanity enter_closes risk_engine run_guard decision_journal prune_signal_state ttm_eps earnings_calendar sec_facts sec_data_audit feed_consistency input_capture exit_read_guard e4_exit_read build_actionable_registry damper_rebase_table corpfin beta_probe cost_of_equity implied_vol event_probe portfolio_risk dpv2_read) do (
+REM AMENDED 2026-12-06 (DP-V28, 23/5 trading): schwab_client (the non-session
+REM candle guard on H1; a stub client, no network, no token) and candle_probe
+REM (the read-only Schwab probe; fixture JSON only, writes no file).
+for %%T in (episodes advisory_guard trail_basis_audit shadow_damper signal_scan band_price implied_return value_anchor xbrl_sweep edgar_client value_card e4_counter outcome_sanity enter_closes risk_engine run_guard decision_journal prune_signal_state ttm_eps earnings_calendar sec_facts sec_data_audit feed_consistency input_capture exit_read_guard e4_exit_read build_actionable_registry damper_rebase_table corpfin beta_probe cost_of_equity implied_vol event_probe portfolio_risk dpv2_read schwab_client candle_probe) do (
     python %%T.py --selftest >nul 2>&1
     if errorlevel 1 (
         echo   [FAIL] %%T --selftest   detail: python %%T.py --selftest
