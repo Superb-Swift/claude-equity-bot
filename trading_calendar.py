@@ -177,18 +177,26 @@ def _easter(year: int) -> _dt.date:
 
 def market_holidays(year: int) -> set[_dt.date]:
     """The nine (ten since 2022) full-day NYSE closures for `year`."""
-    return {
+    days = {
         _observed(_dt.date(year, 1, 1)),                 # New Year's Day
         _nth_weekday(year, 1, 0, 3),                     # MLK Day
         _nth_weekday(year, 2, 0, 3),                     # Washington's Birthday
         _easter(year) - _dt.timedelta(days=2),           # Good Friday
         _nth_weekday(year, 5, 0, -1),                    # Memorial Day
-        _observed(_dt.date(year, 6, 19)),                # Juneteenth (from 2022)
         _observed(_dt.date(year, 7, 4)),                 # Independence Day
         _nth_weekday(year, 9, 0, 1),                     # Labor Day
         _nth_weekday(year, 11, 3, 4),                    # Thanksgiving
         _observed(_dt.date(year, 12, 25)),               # Christmas
     }
+    # AMENDED 2026-12-08 (R-1): the comment always said "from 2022", but the
+    # rule applied to every year, so 2019-06-19, 2020-06-19 and 2021-06-18 read
+    # as holidays. They were sessions. Invisible until DP-V28's guard checked
+    # every candle Schwab returns (history back to 2019): each run then printed
+    # false "not an NYSE session" FINDINGs, and candle_probe's Q1 read
+    # CALENDAR-DATED on these three dates alone. No 2022+ date changes.
+    if year >= 2022:
+        days.add(_observed(_dt.date(year, 6, 19)))       # Juneteenth (from 2022)
+    return days
 
 
 # -----------------------------------------------------------------------------
@@ -297,6 +305,12 @@ def selftest(tracker: str | None = None) -> int:
     ok &= _check("2026 Good Friday = Apr 3", _easter(2026) - _dt.timedelta(days=2), D(2026, 4, 3))
     ok &= _check("2026 Memorial Day = May 25", _nth_weekday(2026, 5, 0, -1), D(2026, 5, 25))
     ok &= _check("2026 Juneteenth = Jun 19 (Fri)", _observed(D(2026, 6, 19)), D(2026, 6, 19))
+    # R-1 (2026-12-08): Juneteenth is a closure from 2022 only.
+    ok &= _check("2019-06-19 IS a session (before Juneteenth closures)", is_trading_day(D(2019, 6, 19)), True)
+    ok &= _check("2020-06-19 IS a session", is_trading_day(D(2020, 6, 19)), True)
+    ok &= _check("2021-06-18 IS a session (no observed Friday)", is_trading_day(D(2021, 6, 18)), True)
+    ok &= _check("2022-06-20 is CLOSED (first observed Juneteenth)", is_trading_day(D(2022, 6, 20)), False)
+    ok &= _check("2026-06-19 is CLOSED", is_trading_day(D(2026, 6, 19)), False)
     ok &= _check("2026 July 4 falls Sat -> observed Fri Jul 3", _observed(D(2026, 7, 4)), D(2026, 7, 3))
     ok &= _check("2026 Labor Day = Sep 7", _nth_weekday(2026, 9, 0, 1), D(2026, 9, 7))
     ok &= _check("2026 Thanksgiving = Nov 26", _nth_weekday(2026, 11, 3, 4), D(2026, 11, 26))
