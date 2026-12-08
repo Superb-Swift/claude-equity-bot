@@ -284,6 +284,62 @@ def candle_close_ready(on_date, now=None):
                    % (on_date, _stamp(now_et), on_date))
 
 
+# R-3 / DP-V31 (Rob, 2026-12-08: "I agree with your R-3 option"). Two channels
+# at entry, instead of one channel checked the next morning.
+R3_TOL = 0.0051            # Check F's tolerance: a 2dp print against a full-precision close
+R3_STAMP_FROM = (13, 0)    # an early-close session ends 13:00 ET
+R3_STAMP_UNTIL = (16, 1)   # a regular session's close is stamped 16:00:xx ET
+
+
+def dual_channel_close(on_date, candle, regular, now=None):
+    """(close or None, why). The R-3 rule for sourcing `on_date`'s close.
+
+    `candle`  : the daily candle's close for on_date (float) or None.
+    `regular` : {"price", "trade_time_ms"} from schwab_client.get_regular_closes,
+                or None.
+    The regular-session price counts only when its stamp is on `on_date`, at
+    the session's close (13:00-16:00:xx ET). Then:
+      * it agrees with the candle within R3_TOL -> enter the regular price;
+      * it disagrees -> HOLD the cell (FINDING), never enter either number;
+      * no candle -> HOLD.
+    Without a usable regular price:
+      * a SAME-EVENING entry (on_date is today in ET) is HELD: one channel is
+        exactly what F-19 showed to be unsafe in the evening;
+      * an older session uses the settled candle, as before; Check F then
+        checks it against the next log, as before.
+    """
+    try:
+        from zoneinfo import ZoneInfo
+        et = ZoneInfo("America/New_York")
+    except Exception:                                          # noqa: BLE001
+        return (None, "R-3 UNVERIFIABLE: no zone database (pip install tzdata)")
+    now_et = now.astimezone(et) if now is not None else datetime.datetime.now(et)
+    same_evening = on_date == now_et.date()
+    reg_px, stamp = None, None
+    if regular and regular.get("price") and regular.get("trade_time_ms"):
+        stamp = datetime.datetime.fromtimestamp(regular["trade_time_ms"] / 1000,
+                                                tz=datetime.timezone.utc).astimezone(et)
+        if stamp.date() == on_date and R3_STAMP_FROM <= (stamp.hour, stamp.minute) < R3_STAMP_UNTIL:
+            reg_px = float(regular["price"])
+    if reg_px is not None:
+        if candle is None:
+            return (None, "R-3 HELD: regular close %.4f (%s ET) but no candle to agree with"
+                    % (reg_px, stamp.strftime("%H:%M:%S")))
+        if abs(reg_px - candle) <= R3_TOL:
+            return (reg_px, "R-3 regular %.4f (%s ET) = candle %.4f"
+                    % (reg_px, stamp.strftime("%H:%M:%S"), candle))
+        return (None, "R-3 HELD (FINDING): regular close %.4f (%s ET) vs candle %.4f, "
+                      "%+.4f apart; enter from the next morning's settled candle"
+                % (reg_px, stamp.strftime("%H:%M:%S"), candle, candle - reg_px))
+    why_reg = ("no regular close" if stamp is None else
+               "regular stamp %s ET is not %s's close" % (stamp.strftime("%Y-%m-%d %H:%M"), on_date))
+    if same_evening:
+        return (None, "R-3 HELD: same-evening entry needs the regular close (%s)" % why_reg)
+    if candle is None:
+        return (None, "no candle for %s" % on_date)
+    return (candle, "candle (settled session; %s)" % why_reg)
+
+
 def fetch_daily_closes(ticker, quiet=False):
     """{date: close} for every daily candle the Schwab feed returns (~1 year),
     INCLUDING the current session's candle. The caller must gate on

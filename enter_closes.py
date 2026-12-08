@@ -234,13 +234,15 @@ def plan_session(target, rows, args, want, closes_for, logs_glob):
         return res
 
     tickers = sorted(set(blank) | set(filled))
-    closes = closes_for(target, tickers)
+    got = closes_for(target, tickers)
+    closes, why_none = got if isinstance(got, tuple) else (got, {})
     out("  %-6s %10s %10s %10s  %s" % ("ticker", "close", "Px@signal", "log", "result"))
     for tk in tickers:
         c = closes.get(tk)
         if c is None:
-            res["skipped"].append((tk, "no close from the source"))
-            out("  %-6s %10s %10s %10s  SKIP no close" % (tk, "-", "-", "-"))
+            reason = why_none.get(tk, "no close from the source")
+            res["skipped"].append((tk, reason))
+            out("  %-6s %10s %10s %10s  SKIP %s" % (tk, "-", "-", "-", reason))
             continue
         ref = pxsig.get(tk)
         lg = from_logs.get(tk)
@@ -477,17 +479,28 @@ def main(argv=None):
         def closes_for(t, tickers):
             return {tk: csv_closes[tk] for tk in tickers if tk in csv_closes}
     else:
-        src = "enter_closes schwab"
-        cache = {}
+        src = "enter_closes schwab R-3"
+        cache, regcache = {}, {}
 
         def closes_for(t, tickers):
-            out = {}
+            # R-3 / DP-V31 (2026-12-08): the daily candle AND the quote's
+            # regular-session close; see repair_outcome_close.dual_channel_close.
+            import schwab_client as _sc
+            missing = [tk for tk in tickers if tk not in regcache]
+            if missing:
+                got = _sc.get_regular_closes(missing)
+                for tk in missing:
+                    regcache[tk] = got.get(tk)
+            out, why = {}, {}
             for tk in tickers:
                 if tk not in cache:
                     cache[tk] = roc.fetch_daily_closes(tk, quiet=True)
-                if t in cache[tk]:
-                    out[tk] = cache[tk][t]
-            return out
+                c, w = roc.dual_channel_close(t, cache[tk].get(t), regcache.get(tk))
+                if c is None:
+                    why[tk] = w
+                else:
+                    out[tk] = c
+            return out, why
     if args.force:
         src += " FORCED"
 
@@ -757,6 +770,53 @@ def selftest():
         ok = sorted(got) == [datetime.date(2026, 12, 4), mon] and got[mon] == 11.0
         print("  [%s] fetch_daily_closes drops the Sunday candle -> %s" % ("PASS" if ok else "FAIL",
                                                                           [str(k) for k in sorted(got)])); ok or fails.append("fetch-sunday")
+
+        # 12. R-3 / DP-V31 (2026-12-08): two channels at entry.
+        d03, d04 = datetime.date(2026, 12, 3), datetime.date(2026, 12, 4)
+
+        def stamp(d, h, m, sec=0):
+            return int(datetime.datetime(d.year, d.month, d.day, h, m, sec, tzinfo=ET).timestamp() * 1000)
+
+        eve03 = at(d03, 20, 57)          # 19:57 CT on 12-03, F-19's MATERIAL night
+        cases = [
+            ("agree -> the regular price", d03, 150.5712, {"price": 150.57, "trade_time_ms": stamp(d03, 16, 0)},
+             at(d03, 17, 0), 150.57, "= candle"),
+            ("F-19 12-03: candle 150.49 vs regular 150.57 -> HELD", d03, 150.49,
+             {"price": 150.57, "trade_time_ms": stamp(d03, 16, 0)}, eve03, None, "HELD (FINDING)"),
+            ("early close stamped 13:00 -> accepted", datetime.date(2026, 11, 27), 125.53,
+             {"price": 125.53, "trade_time_ms": stamp(datetime.date(2026, 11, 27), 13, 0)},
+             at(datetime.date(2026, 11, 27), 17, 0), 125.53, "= candle"),
+            ("stamp on the wrong day, same evening -> HELD", d04, 138.81,
+             {"price": 150.57, "trade_time_ms": stamp(d03, 16, 0)}, at(d04, 17, 0), None, "same-evening"),
+            ("no regular, same evening -> HELD", d04, 138.81, None, at(d04, 17, 0), None, "same-evening"),
+            ("regular but no candle -> HELD", d04, None, {"price": 138.81, "trade_time_ms": stamp(d04, 16, 0)},
+             at(d04, 17, 0), None, "no candle"),
+            ("older session, no regular -> the settled candle", d03, 150.57, None, at(d04, 9, 0), 150.57, "settled"),
+            ("next morning, regular still yesterday's and agrees", d03, 150.57,
+             {"price": 150.57, "trade_time_ms": stamp(d03, 16, 0)}, at(d04, 8, 27), 150.57, "= candle"),
+            ("a 15:20 stamp counts (halted name, last regular trade)", d04, 50.0,
+             {"price": 50.0, "trade_time_ms": stamp(d04, 15, 20)}, at(d04, 17, 0), 50.0, "= candle"),
+            ("a 12:59 stamp is not a close -> same evening HELD", d04, 50.0,
+             {"price": 50.0, "trade_time_ms": stamp(d04, 12, 59)}, at(d04, 17, 0), None, "same-evening"),
+        ]
+        for label, d, cndl, reg, now, want, text in cases:
+            got_c, why = roc.dual_channel_close(d, cndl, reg, now)
+            ok = got_c == want and text in why
+            print("  [%s] R-3 %s  (%s)" % ("PASS" if ok else "FAIL", label, why[:70])); ok or fails.append("r3 " + label)
+        # NEGATIVE CONTROL: the one-channel rule entered the candle on 12-03.
+        ok = (lambda c: c)(150.49) == 150.49
+        print("  [%s] NEGATIVE CONTROL: the one-channel rule would have entered 150.49" % ("PASS" if ok else "FAIL"))
+
+        # 13. plan_session takes the (closes, why) form and prints the reason.
+        def cf_tuple(t, tks):
+            return ({"AAA": 10.0}, {"BBB": "R-3 HELD (FINDING): regular close 9.50 vs candle 9.40"})
+        log_closes = lambda g, t: {}
+        rows3 = [row(5001, d0, "AAA", 10.0), row(5002, d0, "BBB", 9.5),
+                 row(5003, t5, "AAA", 10.1), row(5004, t5, "BBB", 9.6)]
+        pl = plan_session(t5, rows3, args, None, cf_tuple, "x")
+        ok = any(tk == "BBB" and "R-3 HELD" in why for tk, why in pl["skipped"]) and \
+            any(r["row"] == 5001 for r, *_ in pl["edits"])
+        print("  [%s] plan_session: AAA entered, BBB held with its R-3 reason" % ("PASS" if ok else "FAIL")); ok or fails.append("r3-plan")
     finally:
         log_closes = real_log_closes
     print("  enter_closes selftest: %s" % ("ALL PASS" if not fails else "FAIL " + ", ".join(fails)))

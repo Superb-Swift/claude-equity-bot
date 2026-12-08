@@ -226,6 +226,39 @@ def get_quote(ticker: str) -> dict:
 
 
 # =============================================================================
+# REGULAR-SESSION CLOSE  (R-3 / DP-V31, ADDED 2026-12-08)
+# =============================================================================
+
+def get_regular_closes(tickers) -> dict:
+    """{repo ticker: {"price": float, "trade_time_ms": int}} from the quote's
+    'regular' block: regularMarketLastPrice and regularMarketTradeTime.
+
+    WHY (F-19, probe Q5 of 2026-12-07): in the evening the daily candle's
+    close can still carry after-hours prints, and quote.lastPrice is an
+    after-hours print. The 'regular' block holds the regular session's last
+    price, stamped at the session close (NVDA 130.87 at 16:00:00 ET on 12-07,
+    equal to the official close). It is the second channel R-3 requires.
+    One get_quotes() call for every name. Never raises: a failure returns {}
+    and the caller treats every name as having no regular close."""
+    tickers = [t for t in tickers if t]
+    if not tickers:
+        return {}
+    try:
+        data = get_client().get_quotes([schwab_symbol(t) for t in tickers]).json()
+    except Exception as e:                                    # noqa: BLE001
+        print(f"[schwab_client] regular closes unavailable ({e}); R-3 holds every same-evening entry.")
+        return {}
+    out = {}
+    for t in tickers:
+        block = data.get(schwab_symbol(t)) or data.get(t) or {}
+        reg = block.get("regular") or {}
+        px, ts = reg.get("regularMarketLastPrice"), reg.get("regularMarketTradeTime")
+        if isinstance(px, (int, float)) and px > 0 and isinstance(ts, (int, float)) and ts > 0:
+            out[t] = {"price": float(px), "trade_time_ms": int(ts)}
+    return out
+
+
+# =============================================================================
 # PRICE HISTORY  (H1 — prior-5-day price input)
 # =============================================================================
 
@@ -506,6 +539,10 @@ def _selftest() -> int:
 
     D = _dt.date
     fails = []
+    if _TC is None:
+        print("  [FAIL] trading_calendar is not importable from here; run from the project root "
+              "(selftest.bat does). The guard itself degrades to a printed WARNING.")
+        return 1
 
     def chk(name, cond, detail=""):
         print("  [%s] %s%s" % ("PASS" if cond else "FAIL", name, ("  " + detail) if detail else ""))
