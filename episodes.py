@@ -429,17 +429,25 @@ def pit_betas(folder, max_age_days=PR6_BETA_MAX_AGE_DAYS):
     import json
     pat = re.compile(r"^cost_of_equity_(\d{4}-\d{2}-\d{2})\.json$")
     files = {}
-    try:
-        names = os.listdir(folder)
-    except OSError:
-        names = []
-    for n in names:
-        m = pat.match(n)
-        if m:
-            try:
-                files[dt.date.fromisoformat(m.group(1))] = os.path.join(folder, n)
-            except ValueError:
-                pass
+    # AMENDED 2026-12-08 (R-7): also exhibits\archive. The 2026-11-30 clean-up
+    # (rule A) moves cost_of_equity_<d>.json older than the three newest sessions
+    # there, and this reader looked only in `folder`; its scheduled re-run would
+    # have turned every older PR-6 episode into 'no_beta' without a word (none
+    # had been lost by 12-08: no episode opened on 11-19 or 11-20). The rule is
+    # unchanged (point in time, <= 7 days, last close before d); a file in
+    # `folder` wins over an archived file of the same date.
+    for sub in (os.path.join(folder, "exhibits", "archive"), folder):
+        try:
+            names = os.listdir(sub)
+        except OSError:
+            names = []
+        for n in names:
+            m = pat.match(n)
+            if m:
+                try:
+                    files[dt.date.fromisoformat(m.group(1))] = os.path.join(sub, n)
+                except ValueError:
+                    pass
     cache = {}
 
     def _names(fd):
@@ -696,6 +704,7 @@ def pr6_read(read_set, sc, elig, rows, betas_for, mkt, start, episodes_in, score
 
 
 def _pr6_selftest(chk):
+    import shutil
     """PR-6 checks (DP-V9). Synthetic rows only; no master, no file but a temp dir."""
     import corpfin as CF
     import json
@@ -818,6 +827,18 @@ def _pr6_selftest(chk):
             bf(D(2026, 11, 19), "Z") is not None and bf(D(2026, 11, 20), "Z") is None)
         chk("PR-6 PIT beta: a file dated after the session is never read",
             bf(D(2026, 11, 18), "A") is None)
+        # R-7 (2026-12-08): a file archived by the clean-up is still found.
+        arch = os.path.join(td, "exhibits", "archive")
+        os.makedirs(arch, exist_ok=True)
+        for n in os.listdir(td):
+            if n.startswith("cost_of_equity_2026-11-19"):
+                shutil.move(os.path.join(td, n), os.path.join(arch, n))
+        bf2 = pit_betas(td)
+        a20b = bf2(D(2026, 11, 20), "A")
+        chk("PR-6 PIT beta (R-7): the 11-19 file found in exhibits\\archive after a clean-up",
+            a20b is not None and a20b["file"] == D(2026, 11, 19) and a20b["beta"] == 1.1)
+        chk("PR-6 PIT beta (R-7): NEGATIVE - the root alone would have lost it",
+            not any(n.startswith("cost_of_equity_2026-11-19") for n in os.listdir(td)))
 
 
 def selftest():

@@ -172,6 +172,12 @@ WATCHLIST_ERA_W2 = dt.date(2026, 11, 9)
 # composition split (DP-3C-ap).
 WATCHLIST_ERA_W3 = dt.date(2026, 11, 23)
 
+# PHASE 4b BATCH 1 (DP-V29, ruled 2026-12-08). None until the go-live session is
+# ruled; then the first P4B1 session (main.PROMPT_VARIANT = "P4B1", generator
+# claude-opus-5-5). p4b_arms.py opens SK-1 and DP-4b-w on this date and never
+# counts an earlier row; PR-1/PR-3/PR-5 end the session before it (DP-3C-bf).
+PHASE_4B_FROM = None
+
 # DP-3C-w@exit read POSITIVE (2026-11-07). Shown beside the confidence column on
 # the decision card; it changes no gate, no prompt and no recorded figure.
 BUY_CONFIDENCE_CAVEAT = (
@@ -1491,6 +1497,111 @@ RULINGS = {
               "had read today's session as NOT settled). DATED SELF-CORRECTION: Claude's "
               "12-06 reply called the next-morning entry 'the robust one'; that holds only "
               "under trade-date dating, which is [?] until candle_probe reads it."),
+    ),
+    "DP-V29": dict(
+        dp="DP-V29",
+        question=("Phase 4b section 0 and the generator: which model carries batch 1, how the "
+                  "PR arms are treated at the boundary, and what must pass before the go-live"),
+        status=("RULED (Rob: the model; DELEGATED, Claude, best practice: the rest) - batch 1 goes "
+                "live on claude-opus-5-5 at ONE boundary with the P4B1 prompt; G-1 (PR-1/PR-3/PR-5 "
+                "truncate the session before, DP-3C-bf; PR-6 segment 1 ends, DP-V9); a log-only "
+                "dress rehearsal (shadow_4b.py: RA = Opus 5.5 on the live prompt, RB = Opus 5.5 on "
+                "P4B1, on captured inputs) runs from 2026-12-09; the go-live needs RR-1 (>= 10 "
+                "complete sessions, zero RB format errors) and the 4a exit review; target 2027-01-11"),
+        open=False, ruled_on=dt.date(2026, 12, 8), effective=dt.date(2026, 12, 8),
+        doc="claude/Phase4b_PreRegistration_v1_1_RULED_2026-12-08.md",
+        bar=("RR-1 gates the go-live; RR-2..RR-5 (momentum, direction balance, concentration, "
+             "cost) are reported at the go-live ruling, never tuned on (the P4B1 text is frozen by "
+             "hash in claude_signal --selftest)"),
+        note=("Rob, 2026-12-08 06:35 CT, verbatim: '1. I want to use a more advanced model than "
+              "sonnet-4.6'. Delegated in the same message: 'Remedy, develop, and fix all the "
+              "problems found using your best practices.' Model chosen: claude-opus-5-5 (retirement "
+              "not before 2027-09-22, after SK-1's 2027-08-31 backstop; $4/$20 per MTok) over "
+              "claude-fable-5-2 (2x the price; Fable/Mythos access was suspended 2026-06-12..07-01, a "
+              "continuity risk for a pre-registered arm). G-1 follows: a reference prompt (G-2) would "
+              "have to run on claude-sonnet-4-6, retirable from 2027-02-17, before PR-1/PR-3 read. "
+              "Reversible by Rob before the go-live, never after."),
+    ),
+    "DP-V30": dict(
+        dp="DP-V30",
+        question=("What the launch certifies: the P4 acceptance gates only, or the gates plus one "
+                  "pre-registered skill condition fixed before the first 4b row"),
+        status=("RULED (Rob: gates + one skill condition; DELEGATED, Claude, best practice: its "
+                "design) - Phase 4 closes when P4-1..P4-5 are met AND SK-1 reads POSITIVE. SK-1: "
+                "directional episodes (BUY or SELL, conf >= 60, DP-3C-m coalescing, opening row) from "
+                "PHASE_4B_FROM; edge = sign x (+5d return - the same day's equal-weight cohort mean); "
+                "a ticker contributes at most floor(0.20 n) episodes to a look; >= 8 tickers; looks at "
+                "n = 60 and 120, Pocock one-sided alpha 0.0294 each way; POSITIVE = p <= 0.0294 for "
+                "mean > 0, sign share > 50%, every leave-one-ticker-out mean > 0; HARMFUL = p <= 0.0294 "
+                "for mean < 0; else NOT SHOWN at L2; backstop 2027-08-31"),
+        open=False, ruled_on=dt.date(2026, 12, 8), effective=dt.date(2026, 12, 8),
+        doc="claude/Phase4b_PreRegistration_v1_1_RULED_2026-12-08.md",
+        bar=("SK-1 POSITIVE is required for the launch. HARMFUL or NOT SHOWN: Phase 4 does not close "
+             "as launched; Rob rules between iterating 4b (a new SK-2, pre-registered before its "
+             "first row) and closing Phase 4 labelled 'process met, skill not shown'"),
+        note=("Rob, 2026-12-08 06:35 CT, verbatim: '2. What launch certifies is the P4 gates can all "
+              "be met and I'd like to add one pre-registered skill condition before the first 4b "
+              "row.' Power [A], from the discovery-period sd of cohort-relative +5d excess on "
+              "directional rows (3.57%): at a true edge of +1.0% about 0.60 at L1 and 0.88 at L2; at "
+              "+0.75% about 0.39 and 0.65. Episode rate in 4a (outcome-free) 1.17 a session, so L1 "
+              "about 2027-04-05 and L2 about 2027-06-16 from a 01-11 go-live. Code: p4b_arms.sk1_arm, "
+              "counts only before a look. Reversible by Rob before the first 4b row, never after."),
+    ),
+    "DP-V31": dict(
+        dp="DP-V31",
+        question="F-19's standing choice: how a session's close is entered",
+        status=("RULED (Rob) - option (c), R-3: the close is entered from the quote's regular-session "
+                "price (regular.regularMarketLastPrice) stamped on that session at its close "
+                "(13:00-16:00:xx ET), only when the daily candle agrees within 0.0051; a disagreement "
+                "HOLDS the cell for the next morning's settled candle (FINDING). A same-evening entry "
+                "without a usable regular price is held; an older session uses the settled candle"),
+        open=False, ruled_on=dt.date(2026, 12, 8), effective=dt.date(2026, 12, 8),
+        doc="claude/Phase4_Status_Assessment_2026-12-08.md",
+        bar="none: a sourcing rule (enter_closes --selftest, 10 R-3 cases incl. F-19's 12-03 NVDA)",
+        note=("Rob, 2026-12-08 06:35 CT, verbatim: '4. I agree with your R-3 option.' Built in "
+              "repair_outcome_close.dual_channel_close and schwab_client.get_regular_closes; applied to "
+              "the device 12-08 before the evening chain. The DP-V28 window (16:15-20:00 ET, or from "
+              "04:00 ET the next day) still applies first."),
+    ),
+    "DP-V32": dict(
+        dp="DP-V32",
+        question="4b-7's volume basis (R-2): F-26 s.6's 'regular session' basis cannot be built",
+        status=("RULED (DELEGATED, Claude, best practice: one buildable basis) - every number is "
+                "Schwab's CONSOLIDATED volume: today so far = quote totalVolume, labelled 'consolidated, "
+                "including pre-market' with its ET time; the last completed session and the 10-session "
+                "average = daily-candle volumes of completed NYSE sessions"),
+        open=False, ruled_on=dt.date(2026, 12, 8), effective=dt.date(2026, 12, 8),
+        doc="claude/F26_VolumeLine_DP-V27_2026-12-04.md",
+        bar="none: a rendering rule (claude_signal --selftest)",
+        note=("candle_probe 2026-12-07 [V]: on NVDA, QQQ, SPY, AAPL and MSFT the daily-candle volume "
+              "equals quote totalVolume; Schwab's 1-minute history starts 07:00 ET and its "
+              "regular-session minutes sum to 58-67% of it. Corrects Claude's own 12-06 amendment "
+              "(F-26 s.6), dated."),
+    ),
+    "DP-V33": dict(
+        dp="DP-V33",
+        question=("Solutions to the 12-08 review's findings: momentum-following BUY confidence, "
+                  "one-sided direction on held names, BUY concentration, and the batch-1 text"),
+        status=("RULED (DELEGATED, Claude, best practice) - batch 1 = 4b-1 (rewritten: the H1 "
+                "'account for that move NOW' paragraph is replaced by 'price moves are not forecasts'; "
+                "BUY/SELL/HOLD defined against the S&P 500 over 1-4 weeks), 4b-2 (event line, point in "
+                "time), 4b-3 (YoY at or above +300.0% renders 'n/m (small base)'), 4b-4, 4b-7 (DP-V32), "
+                "4b-8 NEW (held names judged as if not held; the SELL-only tax clause removed). JSON "
+                "schema unchanged. DP-4b-w keeps its bars and gains a +20d twin (report only). P4-4's "
+                "rate test starts at the go-live on 4b-8. SK-1 and DP-4b-w never pool across a later "
+                "prompt boundary, so 4b-5 (P4B2) waits for SK-1's final read unless Rob rules otherwise "
+                "before it (bring it forward if the 4b-8 held-SELL rate misses P4-4's bar). "
+                "Concentration: SK-1's 20% cap and RR-4; no universe change at the boundary"),
+        open=False, ruled_on=dt.date(2026, 12, 8), effective=dt.date(2026, 12, 8),
+        doc="claude/Phase4b_PreRegistration_v1_1_RULED_2026-12-08.md",
+        bar="as in DP-V29/DP-V30; the P4B1 system prompt's SHA-256 (c5695ae2...) is frozen",
+        note=("Root cause, outcome-free [V]: BUY confidence rose with the trailing move in every "
+              "phase (rho +0.20 to +0.82); on the same names, scouts drew BUY on 19.6% of rows and "
+              "held names on 7.0%, with held SELL 0.06%; NVDA was 76%/92%/42% of BUY rows in Phase "
+              "2/3-B/3-C discovery but the top name is 17% in 4a (14 names). Also fixed 12-08: R-1 "
+              "(Juneteenth before 2022), R-4 (claude_signal and log_tracker_crosscheck selftests; "
+              "thinking-safe parsing), R-5 (decision_journal --thesis-add), R-7 (PR-6 betas found in "
+              "exhibits\\archive). Reversible by Rob before the go-live, never after."),
     ),
 }
 

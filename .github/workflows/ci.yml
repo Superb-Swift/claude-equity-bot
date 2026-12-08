@@ -54,5 +54,13 @@ jobs:
           python earnings_calendar.py --selftest
           python sec_facts.py --selftest
           python sec_data_audit.py --selftest
+          # ADDED 2026-12-08 (DP-V28..V33): offline, stubbed clients, temp files only
+          python schwab_client.py --selftest
+          python candle_probe.py --selftest
+          python claude_signal.py --selftest
+          python shadow_4b.py --selftest
+          python rehearsal_report.py --selftest
+          python p4b_arms.py --selftest
+          python log_tracker_crosscheck.py --selftest
       - name: DP-T1 - no order path exists in the repository
         run: python advisory_guard.py

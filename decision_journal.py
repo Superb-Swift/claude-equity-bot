@@ -158,6 +158,8 @@ def main(argv=None):
     g.add_argument("--check", action="store_true")
     g.add_argument("--thesis-init", action="store_true")
     g.add_argument("--thesis-check", action="store_true")
+    g.add_argument("--thesis-add", action="store_true",
+                   help="append facts-only rows for held names that have none (never edits a row)")
     g.add_argument("--note", action="store_true",
                    help="append an operator decision the logs cannot show (one row per ticker)")
     g.add_argument("--selftest", action="store_true")
@@ -243,6 +245,28 @@ def main(argv=None):
               "that would end the thesis, and a review date - before the next outcome "
               "lands, so it is a thesis and not hindsight." % (a.thesis, len(held_now)))
         return 0
+    if a.thesis_add:
+        # ADDED 2026-12-08 (R-5): the registry was written once (10-24) and the
+        # book has since turned over; --thesis-init refuses an existing file and
+        # --thesis-check only reports. This appends one facts-only row per held
+        # name with no row. It never edits or removes a row (rows for names no
+        # longer held stay: they are the record of past theses).
+        if not os.path.exists(a.thesis):
+            print("REFUSED: %s does not exist; run --thesis-init first." % a.thesis)
+            return 1
+        have = {r["ticker"]: r for r in _read(a.thesis)}
+        add = [tk for tk in held_now if tk not in have]
+        if add:
+            hs = held_since(a.logs, add)
+            with open(a.thesis, "a", encoding="utf-8", newline="") as fh:
+                w = csv.DictWriter(fh, fieldnames=T_COLS, delimiter="\t", lineterminator="\n")
+                for tk in add:
+                    w.writerow(dict(ticker=tk, accounts=", ".join(sorted(held[tk])),
+                                    held_since=hs.get(tk) or "",
+                                    recorded_by="decision_journal.py --thesis-add (facts only)"))
+        print("Appended %d row(s) to %s: %s. Write why each is held, two or three conditions that "
+              "would end the thesis, and a review date." % (len(add), a.thesis, ", ".join(add) or "none needed"))
+        return 0
     have = {r["ticker"]: r for r in _read(a.thesis)}
     no_row = [tk for tk in held_now if tk not in have]
     no_why = [tk for tk in held_now if tk in have and not (have[tk].get("why_held") or "").strip()]
@@ -321,6 +345,30 @@ def selftest():
         ok = "0 not in the journal" in buf.getvalue()
         print("  [%s] a note does not disturb --check" % ("PASS" if ok else "FAIL"))
         ok or fails.append("note-check")
+        # R-5 (2026-12-08): --thesis-add appends rows for newly held names only.
+        with open(os.path.join(tmp, "signals_2026-10-09.log"), "w", encoding="utf-8") as fh:
+            fh.write(line("AAA", "HELD", "Acct1", "HOLD", 50, "APPROVED", "HOLD signal"))
+            fh.write(line("DDD", "HELD", "Acct2", "HOLD", 50, "APPROVED", "HOLD signal"))
+        rows_t = _read(t)                                     # an operator's thesis on AAA
+        for r in rows_t:
+            if r["ticker"] == "AAA":
+                r["why_held"] = "my reason"
+        _write(t, T_COLS, rows_t)
+        before = open(t, encoding="utf-8").read()
+        ok = main(["--logs", pat, "--thesis-add", "--thesis", t]) == 0
+        after_rows = {r["ticker"]: r for r in _read(t)}
+        ok = ok and "DDD" in after_rows and after_rows["AAA"]["why_held"] == "my reason" \
+            and open(t, encoding="utf-8").read().startswith(before) and "BBB" in after_rows
+        print("  [%s] --thesis-add appends the new holding (DDD), keeps every row and word"
+              % ("PASS" if ok else "FAIL")); ok or fails.append("thesis-add")
+        n_rows = len(_read(t))
+        main(["--logs", pat, "--thesis-add", "--thesis", t])
+        ok = len(_read(t)) == n_rows
+        print("  [%s] --thesis-add twice adds nothing the second time" % ("PASS" if ok else "FAIL"))
+        ok or fails.append("thesis-add-idem")
+        ok = main(["--logs", pat, "--thesis-add", "--thesis", os.path.join(tmp, "none.tsv")]) == 1
+        print("  [%s] --thesis-add refuses without a registry" % ("PASS" if ok else "FAIL"))
+        ok or fails.append("thesis-add-refuse")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("  decision_journal selftest: %s" % ("ALL PASS" if not fails else "FAIL " + ", ".join(fails)))

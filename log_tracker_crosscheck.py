@@ -296,5 +296,89 @@ def main():
     return 1 if (findings or dupes or count_fail) else 0
 
 
+# =============================================================================
+# SELFTEST (ADDED 2026-12-08, R-4 / DP-V33): synthetic log and workbook in a
+# temp folder; the master is never opened. Each check has a failing twin.
+# Run: python log_tracker_crosscheck.py --selftest
+# =============================================================================
+def selftest():
+    import os
+    import tempfile
+    from openpyxl import Workbook
+    fails = []
+
+    def chk(name, ok, detail=""):
+        print("  [%s] %s%s" % ("PASS" if ok else "FAIL", name, ("  " + str(detail)) if detail else ""))
+        if not ok:
+            fails.append(name)
+
+    def line(tk, sig, conf, dq, px, ts="09:40:00", held="HELD"):
+        j = json.dumps({"ticker": tk, "signal": sig, "confidence": conf, "data_quality": dq,
+                        "lastPrice": px})
+        return ("2026-12-07 %s,000 | INFO | Signal JSON: %s | [PHASE 3-C DRY RUN] [Roth IRA] [%s] %s | "
+                "Signal: %s" % (ts, j, held, tk, sig))
+
+    master = {"AAA": {"row": 5, "signal": "HOLD", "conf": 0.55, "dq": "HIGH", "px": 100.25},
+              "BBB": {"row": 6, "signal": "BUY", "conf": 0.72, "dq": "MEDIUM", "px": 150.49}}
+    log = {"AAA": {"signal": "HOLD", "conf": 55, "dq": "HIGH", "px": 100.25},
+           "BBB": {"signal": "BUY", "conf": 72, "dq": "MEDIUM", "px": 150.49}}
+    chk("identical rows -> no finding", compare(log, master, 0.05) == [])
+    bad = dict(log, BBB=dict(log["BBB"], signal="HOLD"))
+    chk("signal disagreement -> MISMATCH", [f[0] for f in compare(bad, master, 0.05)] == ["MISMATCH"])
+    bad = dict(log, AAA=dict(log["AAA"], conf=56))
+    chk("conf 56 vs master 0.55 -> MISMATCH (fractions normalised)", any("conf log 56" in f[3] for f in compare(bad, master, 0.05)))
+    bad = dict(log, AAA=dict(log["AAA"], conf=55.04))
+    chk("conf inside 0.05 pt -> no finding", compare(bad, master, 0.05) == [])
+    bad = dict(log, AAA=dict(log["AAA"], dq="LOW"))
+    chk("DQ disagreement -> MISMATCH", any("DQ log LOW" in f[3] for f in compare(bad, master, 0.05)))
+    bad = dict(log, BBB=dict(log["BBB"], px=150.4876))
+    chk("150.4876 pasted as 150.49 -> PRECISION, not MISMATCH", [f[0] for f in compare(bad, master, 0.05)] == ["PRECISION"])
+    bad = dict(log, BBB=dict(log["BBB"], px=150.57))
+    chk("150.57 vs 150.49 -> MISMATCH", [f[0] for f in compare(bad, master, 0.05)] == ["MISMATCH"])
+    chk("a log-only name -> MISSING; a master-only name -> EXTRA",
+        sorted(f[0] for f in compare(dict(log, CCC=log["AAA"]), dict(master, DDD=master["AAA"]), 0.05)) == ["EXTRA", "MISSING"])
+
+    with tempfile.TemporaryDirectory() as tmp:
+        lp = os.path.join(tmp, "signals_2026-12-07.log")
+        with open(lp, "w", encoding="utf-8") as fh:
+            fh.write("\n".join([line("AAA", "HOLD", 55, "HIGH", 100.25),
+                                 line("BBB", "BUY", 72, "MEDIUM", 150.49),
+                                 line("AAA", "BUY", 90, "HIGH", 101.0, ts="15:00:00")]) + "\n")
+        rows, d, shadowed, phases = parse_log(lp)
+        chk("parse_log: AM-canonical (the 15:00 AAA line is ignored)", rows["AAA"]["conf"] == 55 and shadowed == ["AAA"])
+        chk("parse_log: date from the first timestamp", d == date(2026, 12, 7))
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Signals"
+        for r, (tk, v) in enumerate(sorted(master.items()), start=HEADER_ROW + 1):
+            ws.cell(r, 1, datetime(2026, 12, 7))
+            ws.cell(r, 2, tk)
+            ws.cell(r, 3, "Roth IRA")
+            ws.cell(r, 4, v["signal"])
+            ws.cell(r, 5, v["conf"])
+            ws.cell(r, 6, v["dq"])
+            ws.cell(r, 7, v["px"])
+        mp = os.path.join(tmp, "claude_equity_bot_tracker.xlsx")
+        wb.save(mp)
+        real = sys.argv
+        try:
+            sys.argv = ["x", "--log", lp, "--tracker", mp, "--quiet"]
+            chk("end to end: 2/2 CLEAN -> exit 0", main() == 0)
+            rp = os.path.join(tmp, "tracker_with_registry.xlsx")
+            wb.save(rp)
+            sys.argv = ["x", "--log", lp, "--tracker", rp, "--quiet"]
+            chk("the report copy is REFUSED as an input (exit 2)", main() == 2)
+            with open(lp, "a", encoding="utf-8") as fh:
+                fh.write(line("CCC", "HOLD", 50, "HIGH", 10.0, ts="09:41:00") + "\n")
+            sys.argv = ["x", "--log", lp, "--tracker", mp, "--quiet"]
+            chk("a name in the log but not the master -> exit 1", main() == 1)
+        finally:
+            sys.argv = real
+    print("  log_tracker_crosscheck selftest: %s" % ("ALL PASS" if not fails else "FAIL " + ", ".join(fails)))
+    return 1 if fails else 0
+
+
 if __name__ == "__main__":
+    if "--selftest" in sys.argv:
+        sys.exit(selftest())
     sys.exit(main())
