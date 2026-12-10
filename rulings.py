@@ -1622,9 +1622,9 @@ RULINGS = {
         doc="claude/Phase4b_PreRegistration_v1_1_RULED_2026-12-08.md",
         bar=("none moves. The PR arms continue with a composition split, as through W2 and W3. "
              "SK-1 and DP-4b-w are defined on all names, held and scout, and are unchanged. "
-             "OPEN for Rob before the first 4b row: P4-4's window (20 sessions gives about 60 held "
-             "rows at 3 held names, below its own per-100 basis; recommended: read at the first "
-             "100 held rows from the go-live)"),
+             "P4-4's window: RULED the same evening in DP-V35 (20 sessions gives about 60 held "
+             "rows at 3 held names, below its own per-100 basis; it is read at the first 100 held "
+             "rows from the go-live instead)"),
         note=("Rob, 2026-12-09 19:50 CT, verbatim: 'I think now is a good time for the experiment "
               "to only read the ROTH account, the individual should no longer be seen by the bot.' "
               "Context he gave at 19:42 CT: short-term trades in the Individual account, and "
@@ -1633,6 +1633,25 @@ RULINGS = {
               "would show as held with 0 shares; that blind spot is moot while only the Roth is "
               "read (a short sale needs a margin account). Built 2026-12-09 by Claude: one list in "
               "schwab_client plus a guard for an unset Roth number, with selftests."),
+    ),
+    "DP-V35": dict(
+        dp="DP-V35",
+        question=("P4-4's rate window under DP-V34: when the held-name SELL rate is read, now that "
+                  "the held set is the Roth's (3 names on 12-09)"),
+        status=("RULED (Rob, on Claude's recommendation) - P4-4's rate is read at the FIRST 100 "
+                "HELD ROWS from PHASE_4B_FROM, not after 20 sessions. Bar unchanged: >= 1 SELL or "
+                "TRIM recommendation per 100 held rows (the 4b draft's 4b-5 bar). Held row = a row "
+                "the run marks [HELD] under DP-V34's scope. It is a count of signal columns, not an "
+                "outcome read, so no DP-3C-bb wait applies; DP-3C-s is then ruled on that evidence"),
+        open=False, ruled_on=dt.date(2026, 12, 9), effective=dt.date(2026, 12, 9),
+        doc="claude/Phase4b_PreRegistration_v1_1_RULED_2026-12-08.md",
+        bar=(">= 1 per 100 held rows, read once at the 100th held row; fewer than 1: NOT MET, and "
+             "4b-5 (the thesis SELL path) is the next step, with its own boundary"),
+        note=("Rob, 2026-12-09 20:03 CT, verbatim: 'I agree with your recommendation.' The "
+              "recommendation (19:5x CT): at 3 held names a 20-session window is about 60 held "
+              "rows, short of the 100 the rate is defined on. At 3 held rows a session the 100th "
+              "held row falls about 34 sessions after a 01-11 go-live, about 2027-03-01 [A]; a "
+              "change in the Roth's holdings moves the date. Fixed before any 4b row exists."),
     ),
 }
 
