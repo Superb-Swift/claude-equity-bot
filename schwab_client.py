@@ -78,9 +78,15 @@ ACCOUNT_LABELS = {
     INDIVIDUAL_ACCOUNT : "Individual",
 }
 
+# AMENDED 2026-12-09 (DP-V34). Rob, 2026-12-09 19:50 CT (verbatim): "I think now
+# is a good time for the experiment to only read the ROTH account, the individual
+# should no longer be seen by the bot." The experiment reads the Roth IRA only,
+# from the 2026-12-10 run. INDIVIDUAL_ACCOUNT stays in ACCOUNT_LABELS so that old
+# logs keep their labels, but it is never fetched: no position, cash balance or
+# per-account verdict from it reaches main.py, the risk engine, input_capture or
+# portfolio_risk (all of them read get_all_portfolios()).
 ACTIVE_ACCOUNTS = [
     ROTH_ACCOUNT,
-    INDIVIDUAL_ACCOUNT,
 ]
 
 # =============================================================================
@@ -477,7 +483,14 @@ def get_account_portfolio(account_number: str, account_hash: str) -> dict:
 
 
 def get_all_portfolios() -> list:
-    """Fetch portfolio summaries for all active accounts."""
+    """Fetch portfolio summaries for the accounts in scope (ACTIVE_ACCOUNTS)."""
+    # AMENDED 2026-12-09 (DP-V34): with an unset ROTH_ACCOUNT_NUMBER the list is
+    # [""], which matches no account, so the run would silently see nothing. Say
+    # so and return [] - main.py then stops ("No active portfolios found").
+    if not any(ACTIVE_ACCOUNTS):
+        print("[schwab_client] ERROR: ROTH_ACCOUNT_NUMBER is not set in .env, so no "
+              "account is in scope (DP-V34: Roth IRA only). No positions were read.")
+        return []
     accounts = get_account_numbers()
     if not accounts:
         print("[schwab_client] No accounts found.")
@@ -617,6 +630,27 @@ def _selftest() -> int:
         _TC = real_tc
     chk("no calendar: old behaviour, with a printed WARNING",
         got == old_filter(sun, mon) and "DP-V28 guard off" in out)
+
+    # 6. ADDED 2026-12-09 (DP-V34): account scope is the Roth IRA only.
+    global ACTIVE_ACCOUNTS, get_account_numbers, get_account_portfolio
+    real = (ACTIVE_ACCOUNTS, get_account_numbers, get_account_portfolio)
+    try:
+        ACTIVE_ACCOUNTS = ["11111111"]                 # the Roth's number, from .env
+        get_account_numbers = lambda: [                # noqa: E731
+            {"accountNumber": "11111111", "hashValue": "H-ROTH"},
+            {"accountNumber": "22222222", "hashValue": "H-INDIV"}]
+        get_account_portfolio = lambda n, h: {"account_number": n, "account_hash": h}  # noqa: E731
+        got = get_all_portfolios()
+        chk("scope: only the Roth account is fetched (DP-V34)",
+            [p["account_hash"] for p in got] == ["H-ROTH"], str(got))
+        ACTIVE_ACCOUNTS = [""]                         # ROTH_ACCOUNT_NUMBER unset
+        got, out = run(get_all_portfolios)
+        chk("scope: an unset Roth number reads nothing and says so",
+            got == [] and "ROTH_ACCOUNT_NUMBER is not set" in out, out.strip()[:80])
+    finally:
+        ACTIVE_ACCOUNTS, get_account_numbers, get_account_portfolio = real
+    chk("scope: the module constant lists the Roth account alone",
+        ACTIVE_ACCOUNTS == [ROTH_ACCOUNT], str(len(ACTIVE_ACCOUNTS)))
 
     print("  schwab_client selftest: %s" % ("ALL PASS" if not fails else "FAIL " + ", ".join(fails)))
     return 1 if fails else 0

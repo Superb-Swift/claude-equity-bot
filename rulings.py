@@ -178,6 +178,11 @@ WATCHLIST_ERA_W3 = dt.date(2026, 11, 23)
 # counts an earlier row; PR-1/PR-3/PR-5 end the session before it (DP-3C-bf).
 PHASE_4B_FROM = None
 
+# ACCOUNT SCOPE (DP-V34, ruled 2026-12-09). From this run date the experiment reads
+# the Roth IRA only (schwab_client.ACTIVE_ACCOUNTS). A held/scout or executability
+# statistic quoted across it carries a composition split (DP-3C-ap).
+ACCOUNT_SCOPE_ROTH_FROM = dt.date(2026, 12, 10)
+
 # DP-3C-w@exit read POSITIVE (2026-11-07). Shown beside the confidence column on
 # the decision card; it changes no gate, no prompt and no recorded figure.
 BUY_CONFIDENCE_CAVEAT = (
@@ -1602,6 +1607,32 @@ RULINGS = {
               "(Juneteenth before 2022), R-4 (claude_signal and log_tracker_crosscheck selftests; "
               "thinking-safe parsing), R-5 (decision_journal --thesis-add), R-7 (PR-6 betas found in "
               "exhibits\\archive). Reversible by Rob before the go-live, never after."),
+    ),
+    "DP-V34": dict(
+        dp="DP-V34",
+        question="Account scope: which brokerage accounts the experiment reads",
+        status=("RULED (Rob) - the Roth IRA only, from the 2026-12-10 run "
+                "(rulings.ACCOUNT_SCOPE_ROTH_FROM; schwab_client.ACTIVE_ACCOUNTS). The Individual "
+                "account is no longer fetched: none of its positions, cash or per-account verdicts "
+                "reach the run, the risk engine, input_capture or portfolio_risk. At the boundary: "
+                "SND and SPY change prompt class (held -> scout; both stay on the scout list); TSLL "
+                "leaves the run (its 12-09 cells go on the departing-names line: +5d 12-16, +10d "
+                "12-23, +20d 2027-01-08); per-account verdicts and Executability read the Roth alone"),
+        open=False, ruled_on=dt.date(2026, 12, 9), effective=dt.date(2026, 12, 10),
+        doc="claude/Phase4b_PreRegistration_v1_1_RULED_2026-12-08.md",
+        bar=("none moves. The PR arms continue with a composition split, as through W2 and W3. "
+             "SK-1 and DP-4b-w are defined on all names, held and scout, and are unchanged. "
+             "OPEN for Rob before the first 4b row: P4-4's window (20 sessions gives about 60 held "
+             "rows at 3 held names, below its own per-100 basis; recommended: read at the first "
+             "100 held rows from the go-live)"),
+        note=("Rob, 2026-12-09 19:50 CT, verbatim: 'I think now is a good time for the experiment "
+              "to only read the ROTH account, the individual should no longer be seen by the bot.' "
+              "Context he gave at 19:42 CT: short-term trades in the Individual account, and "
+              "memberships that will keep changing into January. Held set on 12-09 under the new "
+              "scope: GLD, SCHD, SPYM (all ETFs). The run reads longQuantity only, so a short sale "
+              "would show as held with 0 shares; that blind spot is moot while only the Roth is "
+              "read (a short sale needs a margin account). Built 2026-12-09 by Claude: one list in "
+              "schwab_client plus a guard for an unset Roth number, with selftests."),
     ),
 }
 
