@@ -176,10 +176,10 @@ def _easter(year: int) -> _dt.date:
 
 
 def market_holidays(year: int) -> set[_dt.date]:
-    """The nine (ten since 2022) full-day NYSE closures for `year`."""
+    """The nine (ten since 2022) full-day NYSE closures for `year`; eight
+    before 1998, when the NYSE did not yet close for MLK Day."""
     days = {
         _observed(_dt.date(year, 1, 1)),                 # New Year's Day
-        _nth_weekday(year, 1, 0, 3),                     # MLK Day
         _nth_weekday(year, 2, 0, 3),                     # Washington's Birthday
         _easter(year) - _dt.timedelta(days=2),           # Good Friday
         _nth_weekday(year, 5, 0, -1),                    # Memorial Day
@@ -196,6 +196,16 @@ def market_holidays(year: int) -> set[_dt.date]:
     # CALENDAR-DATED on these three dates alone. No 2022+ date changes.
     if year >= 2022:
         days.add(_observed(_dt.date(year, 6, 19)))       # Juneteenth (from 2022)
+    # AMENDED 2026-12-10 (R-1b): the same defect class as R-1, for MLK Day. The
+    # rule closed the third Monday of January in every year, but the NYSE first
+    # closed for it on 1998-01-19 (announced 1997-06-05; SEC press release 97-45;
+    # the NASD's 1998 holiday schedule). So the MLK Mondays of 1985-1997 were
+    # sessions, and every long-history fetch dropped them with a false "not an
+    # NYSE session" FINDING: 136 of the 177 FINDING lines in the 12-10 run.
+    # Signals never read that far back (H1 is the last five closes). No 1998+
+    # date changes.
+    if year >= 1998:
+        days.add(_nth_weekday(year, 1, 0, 3))            # MLK Day (from 1998)
     return days
 
 
@@ -311,6 +321,12 @@ def selftest(tracker: str | None = None) -> int:
     ok &= _check("2021-06-18 IS a session (no observed Friday)", is_trading_day(D(2021, 6, 18)), True)
     ok &= _check("2022-06-20 is CLOSED (first observed Juneteenth)", is_trading_day(D(2022, 6, 20)), False)
     ok &= _check("2026-06-19 is CLOSED", is_trading_day(D(2026, 6, 19)), False)
+    # R-1b (2026-12-10): MLK Day is a closure from 1998 only.
+    ok &= _check("1985-01-21 IS a session (MLK not yet a closure)", is_trading_day(D(1985, 1, 21)), True)
+    ok &= _check("1997-01-20 IS a session (the last MLK Monday traded)", is_trading_day(D(1997, 1, 20)), True)
+    ok &= _check("1998-01-19 is CLOSED (first NYSE MLK closure)", is_trading_day(D(1998, 1, 19)), False)
+    ok &= _check("2026-01-19 is CLOSED", is_trading_day(D(2026, 1, 19)), False)
+    ok &= _check("2027-01-18 is CLOSED", is_trading_day(D(2027, 1, 18)), False)
     ok &= _check("2026 July 4 falls Sat -> observed Fri Jul 3", _observed(D(2026, 7, 4)), D(2026, 7, 3))
     ok &= _check("2026 Labor Day = Sep 7", _nth_weekday(2026, 9, 0, 1), D(2026, 9, 7))
     ok &= _check("2026 Thanksgiving = Nov 26", _nth_weekday(2026, 11, 3, 4), D(2026, 11, 26))

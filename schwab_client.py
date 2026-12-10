@@ -16,6 +16,7 @@
 
 import os
 import re
+import time
 import schwab
 from datetime import datetime, timezone
 from dotenv import load_dotenv
@@ -322,6 +323,9 @@ def completed_session_closes(candles, today, ticker="?") -> list:
     return closes
 
 
+PRICE_HISTORY_RETRY_WAIT_S = 2     # ADDED 2026-12-10: one retry on a failed fetch
+
+
 def get_price_history(ticker: str, days: int = 5) -> list:
     """
     Fetch the prior `days` COMPLETED daily closes for a ticker.
@@ -341,8 +345,21 @@ def get_price_history(ticker: str, days: int = 5) -> list:
     try:
         client = get_client()
         # schwab-py daily-candle convenience method (returns ~1y of candles).
-        response = client.get_price_history_every_day(schwab_symbol(ticker))
-        candles = response.json().get("candles", [])
+        # AMENDED 2026-12-10: one retry. On 12-10 SPCX's fetch died once on a
+        # connection reset ("WinError 10054"), so SPCX ran with no H1 trace and
+        # no damper. A transient network error now gets a second attempt after
+        # PRICE_HISTORY_RETRY_WAIT_S; a second failure falls through to the
+        # existing error line and [] exactly as before.
+        try:
+            response = client.get_price_history_every_day(schwab_symbol(ticker))
+            candles = response.json().get("candles", [])
+        except Exception as first:                                # noqa: BLE001
+            print(f"[schwab_client] price history for {ticker} failed ({first}); "
+                  f"retrying once in {PRICE_HISTORY_RETRY_WAIT_S}s")
+            time.sleep(PRICE_HISTORY_RETRY_WAIT_S)
+            response = get_client().get_price_history_every_day(schwab_symbol(ticker))
+            candles = response.json().get("candles", [])
+            print(f"[schwab_client] price history for {ticker}: retry succeeded")
 
         today = datetime.now(_MARKET_TZ).date()
         closes = completed_session_closes(candles, today, ticker)
@@ -429,7 +446,13 @@ def extract_held_tickers(positions: list) -> list:
 
 
 def get_position_detail(positions: list, ticker: str) -> dict:
-    """Return the position detail for a specific ticker if held."""
+    """Return the position detail for a specific ticker if held.
+
+    AMENDED 2026-12-10 (F-28 / DP-V36): current_day_pnl is the quote-based
+    figure annotate_day_pnl() put on the position ("dayProfitLoss"), or None
+    when that was not available; Schwab's own field rides along as
+    schwab_day_pnl and is never sent to the model. main.py fills a None from
+    the ticker's own quote before the prompt is built."""
     for position in positions:
         instrument = position.get("instrument", {})
         if instrument.get("symbol") == ticker:
@@ -438,12 +461,100 @@ def get_position_detail(positions: list, ticker: str) -> dict:
                 "quantity"           : position.get("longQuantity", 0),
                 "average_price"      : position.get("averagePrice", 0),
                 "market_value"       : position.get("marketValue", 0),
-                "current_day_pnl"    : position.get("currentDayProfitLoss", 0),
+                "current_day_pnl"    : position.get("dayProfitLoss"),
                 "current_day_pnl_pct": position.get("currentDayProfitLossPercentage", 0),
+                "schwab_day_pnl"     : position.get("currentDayProfitLoss", 0),
                 "long_open_pnl"      : position.get("longOpenProfitLoss", 0),
             }
 
     return {"is_held": False}
+
+
+# =============================================================================
+# DAY P&L FROM THE QUOTE  (F-28 / DP-V36, ADDED 2026-12-10)
+# =============================================================================
+# WHY: from 2026-12-07, Schwab's position field currentDayProfitLoss reads the
+# day's change MINUS the position's whole cost basis for every lot bought
+# before 12-07 (SCHD on 12-10: true -12.50, cost 614.63, field -627.13). It was
+# right on 277 of 277 held rows from 11-02 to 12-04. The bot printed it in the
+# overview and the [HELD] line and sent it to the model as "Day P&L"; nothing
+# else reads it. The figure is now longQuantity x the quote's netChange (last
+# minus previous close), from one get_quotes() call at portfolio load, the same
+# moment Schwab's marketValue comes from. Schwab's field stays on the position
+# and a disagreement prints a FINDING; the run never stops on one. A share
+# bought TODAY legitimately differs (Schwab counts it from the purchase price,
+# this from the previous close), so the FINDING names what was used.
+DAY_PNL_TOL_ABS = 1.00         # dollars
+DAY_PNL_TOL_FRAC = 0.005       # of market value
+_QUOTED_ASSET_TYPES = ("EQUITY", "COLLECTIVE_INVESTMENT", "ETF")
+
+
+def day_pnl_from_quote(quantity, quote_block):
+    """quantity x (last - previous close) from a Schwab quote block (the
+    'quote' sub-dict of get_quotes, or get_quote()'s flat dict). Uses netChange
+    when present, else lastPrice - closePrice. None when unusable."""
+    if not isinstance(quantity, (int, float)) or not quote_block:
+        return None
+    nc = quote_block.get("netChange")
+    if not isinstance(nc, (int, float)):
+        last, prev = quote_block.get("lastPrice"), quote_block.get("closePrice")
+        if not (isinstance(last, (int, float)) and isinstance(prev, (int, float))
+                and last > 0 and prev > 0):
+            return None
+        nc = last - prev
+    return round(float(quantity) * float(nc), 2)
+
+
+def day_pnl_finding(ticker, schwab_value, quote_value, market_value, label="?"):
+    """The FINDING text when Schwab's field and the quote-based figure
+    disagree beyond max(DAY_PNL_TOL_ABS, DAY_PNL_TOL_FRAC x market value);
+    None when they agree or either is missing."""
+    if not isinstance(schwab_value, (int, float)) or not isinstance(quote_value, (int, float)):
+        return None
+    tol = max(DAY_PNL_TOL_ABS, DAY_PNL_TOL_FRAC * abs(market_value or 0))
+    if abs(schwab_value - quote_value) <= tol:
+        return None
+    return (f"[schwab_client] FINDING: {ticker} ({label}) Schwab currentDayProfitLoss "
+            f"{schwab_value:,.2f} vs quote-based {quote_value:,.2f} "
+            f"({schwab_value - quote_value:+,.2f}); the run uses the quote-based figure "
+            f"(F-28 / DP-V36)")
+
+
+def annotate_day_pnl(positions, label="?", quotes=None):
+    """Set position['dayProfitLoss'] on every position: the quote-based figure
+    for an equity or ETF, None for anything unquoted (a CD, a bond, cash).
+    One get_quotes() call for the account unless `quotes` (a get_quotes JSON
+    dict) is passed. Never raises. Returns the FINDING lines it printed."""
+    syms = []
+    for p in positions:
+        ins = p.get("instrument") or {}
+        p["dayProfitLoss"] = None
+        if ins.get("symbol") and ins.get("assetType") in _QUOTED_ASSET_TYPES:
+            syms.append(ins.get("schwab_symbol") or ins["symbol"])
+    if not syms:
+        return []
+    if quotes is None:
+        try:
+            quotes = get_client().get_quotes(syms).json()
+        except Exception as e:                                    # noqa: BLE001
+            print(f"[schwab_client] day P&L quotes unavailable ({e}); main.py fills "
+                  f"each held name's figure from its own quote (DP-V36).")
+            return []
+    findings = []
+    for p in positions:
+        ins = p.get("instrument") or {}
+        if ins.get("assetType") not in _QUOTED_ASSET_TYPES or not ins.get("symbol"):
+            continue
+        block = (quotes.get(ins.get("schwab_symbol") or ins["symbol"])
+                 or quotes.get(ins["symbol"]) or {})
+        val = day_pnl_from_quote(p.get("longQuantity"), block.get("quote") or {})
+        p["dayProfitLoss"] = val
+        f = day_pnl_finding(ins["symbol"], p.get("currentDayProfitLoss"), val,
+                            p.get("marketValue"), label)
+        if f:
+            print(f)
+            findings.append(f)
+    return findings
 
 
 def get_account_portfolio(account_number: str, account_hash: str) -> dict:
@@ -464,6 +575,10 @@ def get_account_portfolio(account_number: str, account_hash: str) -> dict:
             if s and repo_symbol(s) != s:
                 ins["schwab_symbol"] = s
                 ins["symbol"] = repo_symbol(s)
+
+        # F-28 / DP-V36 (2026-12-10): the day's P&L from the quote, not from
+        # Schwab's currentDayProfitLoss (wrong from 12-07; see annotate_day_pnl).
+        annotate_day_pnl(positions, label)
 
         return {
             "account_number"  : account_number,
@@ -651,6 +766,88 @@ def _selftest() -> int:
         ACTIVE_ACCOUNTS, get_account_numbers, get_account_portfolio = real
     chk("scope: the module constant lists the Roth account alone",
         ACTIVE_ACCOUNTS == [ROTH_ACCOUNT], str(len(ACTIVE_ACCOUNTS)))
+
+    # 7. ADDED 2026-12-10 (F-28 / DP-V36): the day's P&L comes from the quote.
+    #    The fixture is the 12-10 Roth as Schwab returned it: SCHD and SPYM with
+    #    the cost-shifted currentDayProfitLoss, a CD, and a class share whose
+    #    field happens to be right.
+    chk("day P&L: quantity x netChange (SCHD 20 x -0.625)",
+        day_pnl_from_quote(20, {"netChange": -0.625}) == -12.50)
+    chk("day P&L: last - close when netChange is absent",
+        day_pnl_from_quote(14, {"lastPrice": 83.98, "closePrice": 85.29}) == -18.34)
+    chk("day P&L: None without a usable quote",
+        day_pnl_from_quote(10, {}) is None and day_pnl_from_quote(10, {"lastPrice": 5.0}) is None)
+    pos = [
+        {"instrument": {"symbol": "SCHD", "assetType": "COLLECTIVE_INVESTMENT"},
+         "longQuantity": 20, "marketValue": 691.10, "currentDayProfitLoss": -627.13},
+        {"instrument": {"symbol": "SPYM", "assetType": "COLLECTIVE_INVESTMENT"},
+         "longQuantity": 14, "marketValue": 1175.72, "currentDayProfitLoss": -1202.64},
+        {"instrument": {"symbol": "254673Q90", "assetType": "FIXED_INCOME"},
+         "longQuantity": 15, "marketValue": 14869.22, "currentDayProfitLoss": -14875.74},
+        {"instrument": {"symbol": "BRK.B", "schwab_symbol": "BRK/B", "assetType": "EQUITY"},
+         "longQuantity": 2, "marketValue": 1135.53, "currentDayProfitLoss": -7.40},
+    ]
+    qjson = {"SCHD": {"quote": {"netChange": -0.625}},
+             "SPYM": {"quote": {"netChange": -1.31}},
+             "BRK/B": {"quote": {"netChange": -3.70}}}
+    found, out = run(annotate_day_pnl, pos, "Roth IRA", qjson)
+    chk("annotate: SCHD -12.50, SPYM -18.34, BRK.B -7.40 (via BRK/B), CD None",
+        [p["dayProfitLoss"] for p in pos] == [-12.50, -18.34, None, -7.40],
+        str([p["dayProfitLoss"] for p in pos]))
+    chk("annotate: a FINDING for SCHD and SPYM only, naming the figure used",
+        len(found) == 2 and "SCHD (Roth IRA)" in found[0] and "SPYM" in found[1]
+        and "uses the quote-based figure" in out and "BRK.B" not in out and "254673Q90" not in out,
+        out.strip()[:120])
+    pdet = get_position_detail(pos, "SCHD")
+    chk("position detail: the prompt figure is quote-based; Schwab's rides along unused",
+        pdet["current_day_pnl"] == -12.50 and pdet["schwab_day_pnl"] == -627.13, str(pdet))
+
+    class _QFail:
+        def get_quotes(self, syms):
+            raise ConnectionResetError("10054")
+    real_get_client = get_client
+    get_client = lambda: _QFail()                    # noqa: E731
+    try:
+        pos2 = [dict(p, instrument=dict(p["instrument"])) for p in pos[:2]]
+        found, out = run(annotate_day_pnl, pos2, "Roth IRA")
+    finally:
+        get_client = real_get_client
+    chk("annotate: a quote failure leaves None (main.py fills it) and says so, never raises",
+        found == [] and all(p["dayProfitLoss"] is None for p in pos2) and "unavailable" in out,
+        out.strip()[:100])
+
+    # 8. ADDED 2026-12-10: one retry on a failed price-history fetch (SPCX, 12-10).
+    global PRICE_HISTORY_RETRY_WAIT_S
+    calls = {"n": 0}
+
+    class _Flaky:
+        def __init__(self, fails):
+            self.fails = fails
+
+        def get_price_history_every_day(self, sym, **kw):
+            calls["n"] += 1
+            if calls["n"] <= self.fails:
+                raise ConnectionResetError("[WinError 10054] connection forcibly closed")
+            return _Resp()
+
+    real = (get_client, PRICE_HISTORY_RETRY_WAIT_S)
+    PRICE_HISTORY_RETRY_WAIT_S = 0
+    try:
+        flaky = _Flaky(1)
+        get_client = lambda: flaky                   # noqa: E731
+        got, out = run(get_price_history, "TST", 5)
+        chk("retry: one reset, then the same 5 sessions as a clean fetch",
+            [r["date"] for r in got] == [x.isoformat() for x in sess[-5:]]
+            and calls["n"] == 2 and "retry succeeded" in out, out.strip()[:100])
+        calls["n"] = 0
+        dead = _Flaky(9)
+        get_client = lambda: dead                    # noqa: E731
+        got, out = run(get_price_history, "TST", 5)
+        chk("retry: two failures -> [] and the old error line, two calls only",
+            got == [] and calls["n"] == 2 and "Error fetching price history for TST" in out,
+            out.strip()[:100])
+    finally:
+        get_client, PRICE_HISTORY_RETRY_WAIT_S = real
 
     print("  schwab_client selftest: %s" % ("ALL PASS" if not fails else "FAIL " + ", ".join(fails)))
     return 1 if fails else 0

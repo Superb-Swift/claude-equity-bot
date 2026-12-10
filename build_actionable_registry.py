@@ -175,10 +175,22 @@ def clears_check5(sig: str, conf) -> bool:
 
 
 def add_trading_days(start: dt.date, n: int, holidays: set[dt.date]) -> dt.date:
+    """Advance N trading days from `start` (NYSE sessions)."""
+    # AMENDED 2026-12-10 (R-1c): the 2026-only NYSE_HOLIDAYS set counted
+    # 2027-01-01 as a session, so displayed due dates ran one session early
+    # from the 12-03 cohort (+20d), 12-17 (+10d) and 12-24 (+5d). Sessions now
+    # come from trading_calendar, the project's one session calendar (any
+    # year); `holidays` is used only if that module cannot be imported.
+    # Display only: outcomes and resolution never read these dates.
+    try:
+        import trading_calendar as _tcal
+        is_session = _tcal.is_trading_day
+    except ImportError:
+        is_session = lambda x: x.weekday() < 5 and x not in holidays  # noqa: E731
     d, added = start, 0
     while added < n:
         d += dt.timedelta(days=1)
-        if d.weekday() < 5 and d not in holidays:
+        if is_session(d):
             added += 1
     return d
 

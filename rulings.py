@@ -1653,6 +1653,28 @@ RULINGS = {
               "held row falls about 34 sessions after a 01-11 go-live, about 2027-03-01 [A]; a "
               "change in the Roth's holdings moves the date. Fixed before any 4b row exists."),
     ),
+    "DP-V36": dict(
+        dp="DP-V36",
+        question=("F-28: Schwab's position field currentDayProfitLoss is wrong from 2026-12-07 "
+                  "(the day's change minus each pre-12-07 position's whole cost basis); what the "
+                  "held-name prompt's 'Day P&L' line carries"),
+        status=("RULED (Rob) - the line carries quantity x the quote's netChange (last minus "
+                "previous close), from one get_quotes() call at portfolio load, the moment "
+                "marketValue comes from; if that call fails, main.py fills it from the ticker's own "
+                "quote. Schwab's field is kept only as a cross-check that prints a FINDING. Same "
+                "line, place and format: only the number's source changes, back to what the line "
+                "meant through 12-04. The overview prints the same figure, n/a for an unquoted CD"),
+        open=False, ruled_on=dt.date(2026, 12, 10), effective=dt.date(2026, 12, 11),
+        doc="docs/note splices/splice_2026-12-10.md",
+        bar="none: an input-defect fix (schwab_client --selftest, 7 checks on the 12-10 Roth as fixture)",
+        note=("Rob, 2026-12-10 16:42 CT, verbatim: 'Yes stage and execute the four fixes, also, "
+              "we might have another issue with this output'. Evidence: every [HELD] line 11-02..12-10 "
+              "against the same log's quote; 277 of 277 right through 12-04, then every pre-12-07 lot "
+              "cost-shifted to the cent (SCHD 12-10: -12.50 true, -627.13 field). Exposure, kept as "
+              "logged and captured: 11 held rows, SCHD and SPYM 12-07..12-10 and SND 12-07..12-09. "
+              "Nothing else reads the field (risk_engine, portfolio_risk, value_card, decision_journal). "
+              "A share bought the same day differs by design (Schwab counts from the purchase price)."),
+    ),
 }
 
 def status_of(key):

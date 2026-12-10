@@ -35,6 +35,7 @@ from schwab_client import (
     get_price_history,
     get_all_portfolios,
     get_position_detail,
+    day_pnl_from_quote,      # ADDED 2026-12-10 (DP-V36)
     ACCOUNT_LABELS,
 )
 from claude_signal    import get_signal, print_signal
@@ -380,9 +381,15 @@ def print_portfolio_overview(portfolio: dict) -> None:
         shares     = position.get("longQuantity", 0)
         avg_price  = position.get("averagePrice", 0)
         mkt_value  = position.get("marketValue", 0)
-        day_pnl    = position.get("currentDayProfitLoss", 0)
+        # AMENDED 2026-12-10 (F-28 / DP-V36): the quote-based day P&L that
+        # schwab_client.annotate_day_pnl() set, not Schwab's currentDayProfitLoss
+        # (wrong from 12-07 by each pre-12-07 position's whole cost basis).
+        # None for an unquoted position (a CD or bond) prints "n/a".
+        day_pnl    = position.get("dayProfitLoss")
 
-        if day_pnl > 0:
+        if day_pnl is None:
+            pnl_str = f"{'n/a':>12}"
+        elif day_pnl > 0:
             pnl_str = f"\033[92m+${day_pnl:>10,.2f}\033[0m"
         elif day_pnl < 0:
             pnl_str = f"\033[91m-${abs(day_pnl):>10,.2f}\033[0m"
@@ -460,7 +467,10 @@ def build_consolidated_position(ticker: str, portfolios: list) -> dict:
     # Aggregate across accounts
     total_shares      = sum(h.get("quantity", 0)        for h in holdings)
     total_market_val  = sum(h.get("market_value", 0)    for h in holdings)
-    total_day_pnl     = sum(h.get("current_day_pnl", 0) for h in holdings)
+    # AMENDED 2026-12-10 (DP-V36): None when any account's quote-based figure is
+    # missing; fill_day_pnl() then sets every figure from the ticker's own quote.
+    _day = [h.get("current_day_pnl") for h in holdings]
+    total_day_pnl     = None if any(v is None for v in _day) else round(sum(_day), 2)
     total_open_pnl    = sum(h.get("long_open_pnl", 0)   for h in holdings)
 
     # ANALYST NOTE: Weighted-average cost basis is shares-weighted, not
@@ -483,6 +493,26 @@ def build_consolidated_position(ticker: str, portfolios: list) -> dict:
         "account_breakdown"  : holdings,   # Per-account detail for Claude
         "held_in_accounts"   : [h["account_label"] for h in holdings],
     }
+
+
+def fill_day_pnl(position_detail: dict, quote: dict, ticker: str = "?") -> dict:
+    """ADDED 2026-12-10 (F-28 / DP-V36). A held name's day P&L comes from the
+    quote taken at portfolio load (schwab_client.annotate_day_pnl). If that
+    call failed, every account's figure is None: fill each one here from this
+    ticker's own quote (quantity x netChange) so the prompt always carries a
+    quote-based number and never Schwab's currentDayProfitLoss. Unchanged when
+    the figures are already there or the name is not held."""
+    if not position_detail.get("is_held") or position_detail.get("current_day_pnl") is not None:
+        return position_detail
+    for acct in position_detail.get("account_breakdown", []):
+        if acct.get("current_day_pnl") is None:
+            acct["current_day_pnl"] = day_pnl_from_quote(acct.get("quantity", 0), quote) or 0.0
+    total = round(sum(a.get("current_day_pnl") or 0.0
+                      for a in position_detail.get("account_breakdown", [])), 2)
+    position_detail["current_day_pnl"] = total
+    print(f"[main] {ticker}: day P&L filled from the ticker's own quote "
+          f"({total:,.2f}; DP-V36)")
+    return position_detail
 
 
 # =============================================================================
@@ -737,6 +767,7 @@ def process_ticker(ticker: str, portfolios: list,
 
         # Consolidated position across all accounts
         position_detail = build_consolidated_position(ticker, portfolios)
+        position_detail = fill_day_pnl(position_detail, quote, ticker)
         position_context = position_detail if position_detail.get("is_held") else None
 
         if position_detail.get("is_held"):

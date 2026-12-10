@@ -65,10 +65,22 @@ US_MARKET_HOLIDAYS_2026 = {
 # =============================================================================
 
 def is_trading_day(d: datetime) -> bool:
-    """Return True if d is a weekday and not a US market holiday."""
-    if d.weekday() >= 5:  # Saturday=5, Sunday=6
-        return False
-    return d.strftime("%Y-%m-%d") not in US_MARKET_HOLIDAYS_2026
+    """Return True if d is an NYSE session.
+
+    AMENDED 2026-12-10 (R-1c): the 2026-only set above counted 2027-01-01 as
+    a session, so every +20d Track date from the 12-03 cohort on (+10d from
+    12-17, +5d from 12-24) printed one session early (12-10's near-misses read
+    +20d 2027-01-08; the session is 2027-01-11). The project's one session
+    calendar is trading_calendar (rule-based, any year), so ask it. The 2026
+    set stays only as the fallback if that module cannot be imported.
+    """
+    try:
+        import trading_calendar as _tc
+        return _tc.is_trading_day(d.date() if isinstance(d, datetime) else d)
+    except ImportError:
+        if d.weekday() >= 5:  # Saturday=5, Sunday=6
+            return False
+        return d.strftime("%Y-%m-%d") not in US_MARKET_HOLIDAYS_2026
 
 
 def add_trading_days(start: datetime, n: int) -> datetime:
