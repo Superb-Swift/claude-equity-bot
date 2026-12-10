@@ -707,19 +707,40 @@ def reconcile(records):
     from recollection - the three confidence channels have collided before."""
     checks = []
 
-    def tally(label, pred, detail):
-        bad = [(r["ticker"], detail(r)) for r in records if not pred(r)]
-        checks.append((label, len(records) - len(bad), len(records), bad))
+    def tally(label, pred, detail, rows=None):
+        rows = records if rows is None else rows
+        bad = [(r["ticker"], detail(r)) for r in rows if not pred(r)]
+        checks.append((label, len(rows) - len(bad), len(rows), bad))
 
+    # AMENDED 2026-12-10: a row whose H1 trajectory was unavailable carries
+    # "D[trail n/a]" -- no raw/op/damp, because the damper never ran. On 12-10
+    # SPCX's price-history fetch died on a connection reset, and this function
+    # then compared None with an int: signal_scan crashed, wrote no
+    # signal_scan_<date>.md, and outcome_sanity (which only appends to that
+    # file) left no Checks F-I summary either. Such a row is now a FINDING of
+    # its own ("D computed on every row"), the D identities are checked on the
+    # rows that have a D block, and a row without one must carry its raw
+    # confidence as the operative one (nothing damped it).
+    with_d = [r for r in records if r.get("raw") is not None]
+    no_d = [r for r in records if r.get("raw") is None]
+    tally("D computed on every row (H1 trajectory present)",
+          lambda r: r.get("raw") is not None,
+          lambda r: "D[trail n/a]: no H1 trajectory, the damper did not run "
+                    "(price history unavailable at the run)")
+    if no_d:
+        tally("row without D: json.confidence == confidence_raw (undamped)",
+              lambda r: r["conf"] == r["j_raw"],
+              lambda r: "conf {} vs confidence_raw {}".format(r["conf"], r["j_raw"]),
+              rows=no_d)
     tally("json.confidence == D.op",
           lambda r: r["conf"] == r["op"],
-          lambda r: "conf {} vs op {}".format(r["conf"], r["op"]))
+          lambda r: "conf {} vs op {}".format(r["conf"], r["op"]), rows=with_d)
     tally("json.confidence_raw == D.raw",
           lambda r: r["j_raw"] == r["raw"],
-          lambda r: "confidence_raw {} vs raw {}".format(r["j_raw"], r["raw"]))
+          lambda r: "confidence_raw {} vs raw {}".format(r["j_raw"], r["raw"]), rows=with_d)
     tally("D.raw == B.base",
           lambda r: r["raw"] == r["base"],
-          lambda r: "raw {} vs base {}".format(r["raw"], r["base"]))
+          lambda r: "raw {} vs base {}".format(r["raw"], r["base"]), rows=with_d)
     # ANALYST NOTE (2026-09-08): this check is SPLIT IN TWO, closing an item
     #   owed since 2026-08-19 -- but not in the way it was owed.
     #
@@ -746,10 +767,10 @@ def reconcile(records):
     #   ledger recording a resolved two-channel disagreement silently, in the
     #   admitting direction, on a zero-margin row.
     checks.append(("D.op == B.blend_op  [INFO: WS1 descoped, no disposition]",
-                   sum(1 for r in records if r["op"] == r["blend_op"]),
-                   len(records), []))
+                   sum(1 for r in with_d if r["op"] == r["blend_op"]),
+                   len(with_d), []))
     _info_gap = [(r["ticker"], "op {} vs blend_op {}".format(r["op"], r["blend_op"]))
-                 for r in records if r["op"] != r["blend_op"]]
+                 for r in with_d if r["op"] != r["blend_op"]]
 
     def _would_lose_gate(r):
         """True when the row CLEARS its CHECK 5 gate on D.op and would NOT on
@@ -774,7 +795,7 @@ def reconcile(records):
                                 else max(D1_FLOOR, r["raw"] - r["damp"])),
           lambda r: "op {} but floor-aware prediction {}".format(
               r["op"], r["raw"] if r["raw"] < D1_FLOOR
-              else max(D1_FLOOR, r["raw"] - r["damp"])))
+              else max(D1_FLOOR, r["raw"] - r["damp"])), rows=with_d)
     tally("HOLD never blend-adjusted (B.blend == B.base)",
           lambda r: r["signal"] != "HOLD" or r["blend"] == r["base"],
           lambda r: "HOLD blend {} vs base {}".format(r["blend"], r["base"]))
@@ -1439,6 +1460,37 @@ def selftest():
     ok &= _st_check("NEGATIVE: no gap at or below -5% -> 'none', with the largest gap named",
                     "none at or below -5.0% (1 held; largest gap SCHD -0.36%)" in "\n".join(
                         gap_lines([_recs[1]], 5.0)), True)
+
+    # ADDED 2026-12-10: a row with no D block (H1 trajectory unavailable; the
+    # damper did not run). On 12-10 SPCX's such row crashed reconcile() and no
+    # signal_scan_<date>.md was written. The fixture is SPCX's 12-10 shape.
+    print("\nrow without a D block (D[trail n/a]) -- selftest")
+    d9 = Path(tempfile.mkdtemp(prefix="signal_scan_selftest_nod_"))
+    try:
+        p = _st_write(d9, "signals_2026-12-10.log", "A-S1D2-B1-E1", tickers=("AAPL", "SPCX"))
+        txt = p.read_text(encoding="utf-8").splitlines(keepends=True)
+        txt[1] = (txt[1].replace("H1[trail5d=+3.65%]", "H1[trajectory unavailable]")
+                        .replace("D[raw=65; op=65; trail=+3.65%; damp=0]", "D[trail n/a]"))
+        p.write_text("".join(txt), encoding="utf-8")
+        recs, _w = parse_log(p)
+        try:
+            checks, _disc, _gap = reconcile(recs)
+            ran = True
+        except TypeError:
+            checks, ran = [], False
+        ok &= _st_check("reconcile() runs on a log with a D[trail n/a] row (crashed on 12-10)",
+                        ran, True)
+        byl = {c[0]: c for c in checks}
+        dc = byl.get("D computed on every row (H1 trajectory present)")
+        ok &= _st_check("...and it is a FINDING naming SPCX, 1 of 2 rows short",
+                        (dc[1], dc[2], [t for t, _ in dc[3]]) if dc else None, (1, 2, ["SPCX"]))
+        ok &= _st_check("...the D identities are checked on the row that has a D block",
+                        byl.get("json.confidence == D.op", (0, 0, 0))[1:3], (1, 1))
+        ok &= _st_check("...and the undamped row carries raw as operative (65 = 65)",
+                        byl.get("row without D: json.confidence == confidence_raw (undamped)",
+                                (0, 0, 0))[1:3], (1, 1))
+    finally:
+        shutil.rmtree(d9, ignore_errors=True)
 
     print("\n{}\n".format("ALL PASS" if ok else "FAILURES PRESENT"))
     return 0 if ok else 1
