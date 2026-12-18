@@ -1428,7 +1428,9 @@ RULINGS = {
                   "is scored and tested, what a result is called, and the mechanics (memo 6 "
                   "set the endpoints, arms, n bar, direction and horizon, but no test and no "
                   "numeric disposition bar)"),
-        status=("RULED (DELEGATED, Claude, best practice: a cleaner read) - the arm CLOSED at "
+        status=("READ TAKEN 2026-12-17 08:29 CT (DP-V39): NOT SUPPORTED - DP-V2 not activated; the arm "
+                "is closed, not re-read, not extended (claude/DPV2_Read_2026-12-17.md). "
+                "RULED (DELEGATED, Claude, best practice: a cleaner read) - the arm CLOSED at "
                 "signal date 2026-11-27, the first session n held (15 flip rows, 3 tickers, 6 "
                 "regen); 12-31 no longer applies. Primary: gate-cleared BUY, DEMANDING vs "
                 "UNDEMANDING + NEUTRAL, +5d; estimate on rows, one-sided Fisher on "
@@ -1674,6 +1676,98 @@ RULINGS = {
               "logged and captured: 11 held rows, SCHD and SPYM 12-07..12-10 and SND 12-07..12-09. "
               "Nothing else reads the field (risk_engine, portfolio_risk, value_card, decision_journal). "
               "A share bought the same day differs by design (Schwab counts from the purchase price)."),
+    ),
+    "DP-V37": dict(
+        dp="DP-V37",
+        question=("RR-1 (4b pre-registration v1.1 section 5.2): do the rehearsal sessions missed on "
+                  "2026-12-11, 12-14 and 12-15 count when replayed later from their captures "
+                  "(shadow_4b.py --date <D>; capture_version 2)?"),
+        status=("RULED (Rob, on Claude's recommendation) - yes: each is replayed from its own "
+                "morning capture and counts toward RR-1, recorded with its replay date beside it. "
+                "RR-1's text, bar (10 sessions, zero RB replies truncated, unparseable or out of "
+                "schema) and restart rule are unchanged; the replay is the same computation the "
+                "morning run makes (section 5.4: inputs identical by construction)"),
+        open=False, ruled_on=dt.date(2026, 12, 16), effective=dt.date(2026, 12, 16),
+        doc="claude/Phase4a_Rulings_CloseOut_2026-12-16.md",
+        bar="unchanged: RR-1 as pre-registered",
+        note=("Rob, 2026-12-16 15:58 CT, verbatim: '1. I authorize this recommendation'. Context: "
+              "claude/Phase4a_CloseOut_FolderReview_2026-12-16.md section 7 (D-1). Effect: RR-1's "
+              "earliest date stays 2026-12-22, and any single restart can still finish by 2027-01-08. "
+              "RESULT (2026-12-18): the replays of 12-11 and 12-14 each produced one RB parse error; "
+              "the 12-16 readout read RR-1 FAIL; the defect is fixed and the count restarted (DP-V41)."),
+    ),
+    "DP-V38": dict(
+        dp="DP-V38",
+        question="V0's first formation (V0/V1 pre-registration draft, 2026-11-21): 2026-12-31 or the slip date",
+        status=("RULED (Rob) - the draft's own slip date: the first formation is 2027-01-29. R3, R4 "
+                "and R6 are ruled after the Phase 4b go-live, not by 2026-12-18. No formation is "
+                "backfilled. The build (v0_formation.py, value.bat step 7f, the 100-name shadow "
+                "universe) waits for the freeze to end (DP-V40); if it is not ready for 01-29, a "
+                "later month-end needs its own dated ruling"),
+        open=False, ruled_on=dt.date(2026, 12, 16), effective=dt.date(2026, 12, 16),
+        doc="claude/Phase4a_Rulings_CloseOut_2026-12-16.md",
+        bar="unchanged: the draft's bars; nothing about V0 is read before its read dates",
+        note=("Rob, 2026-12-16 15:58 CT, verbatim: '2. Let's use the slip date'. The draft: 'If any "
+              "of it slips, the first formation is 2027-01-29. No formation is ever backfilled.'"),
+    ),
+    "DP-V39": dict(
+        dp="DP-V39",
+        question="DP-V2's one read (DP-V26; arm closed at 2026-11-27): take it now or park it",
+        status=("RULED (Rob) - take it, with dpv2_read.py as built and committed 2026-12-04 "
+                "(DP-V26 and I-1..I-6 fixed). Rob's 15:58 words are the go, CONDITIONAL on "
+                "--counts matching the 12-04 smoke test exactly (spec and code hashes; gate 2 "
+                "15 rows / 3 tickers / 6 regen / windows 6 and 5; DEMANDING 29 rows / 7 windows, "
+                "NOT-DEMANDING 41 / 12, NO READ 30, UNSCORED 11). Any difference: no --read"),
+        open=False, ruled_on=dt.date(2026, 12, 16), effective=dt.date(2026, 12, 17),
+        doc="claude/Phase4a_Rulings_CloseOut_2026-12-16.md",
+        bar="DP-V26 (e) unchanged; the result recorded in advance was NOT SHOWN or NOT SUPPORTED",
+        note=("Rob, 2026-12-16 15:58 CT, verbatim: '3. Let's take the read'. Timing: after a "
+              "morning enter_closes catch-up, so Check H is 0 (R-3 holds same-evening closes, F-30), "
+              "with --counts and --read both before that day's 09:30 run. TAKEN 2026-12-17 08:29 CT: "
+              "counts matched; gates 0-6 OK; NOT SUPPORTED (DEMANDING 14/29 = 48.3% vs NOT-DEMANDING "
+              "19/41 = 46.3%); claude/DPV2_Read_2026-12-17.md."),
+    ),
+    "DP-V40": dict(
+        dp="DP-V40",
+        question="Scope for the rest of Phase 4a (2026-12-16 to the 4b go-live)",
+        status=("RULED (Rob, on Claude's recommendation) - FREEZE: no new probe, panel, arm, "
+                "value.bat step or course tool, and no V0 build, until the go-live ruling. "
+                "Allowed: defect fixes (F-30 included); the 4b build B-1..B-3 and the rehearsal; "
+                "reads already registered (DP-V2); 4a's own items (WS1 flag, P4-1 table, the "
+                "shadow #1 / P4-5 decision, the journal and thesis rows); the record; the clean-up; "
+                "the 4a exit review; the go-live ruling. Any other change needs a dated ruling "
+                "that names it as an exception"),
+        open=False, ruled_on=dt.date(2026, 12, 16), effective=dt.date(2026, 12, 16),
+        doc="claude/Phase4a_Rulings_CloseOut_2026-12-16.md",
+        bar="none: a scope ruling",
+        note=("Rob, 2026-12-16 15:58 CT, verbatim: '4. I authorize this recommendation'. Why: 15 of "
+              "4a's 30 rulings (DP-V7..V36) went to the valuation layer while 3 of 4a's 6 mandate "
+              "items stayed open (claude/Phase4a_CloseOut_FolderReview_2026-12-16.md section 5)."),
+    ),
+    "DP-V41": dict(
+        dp="DP-V41",
+        question=("F-31: RR-1 FAILED in the 2026-12-16 readout on two RB replies rejected as 'JSON parse "
+                  "error: Extra data' (SND 12-11 and RTX 12-14, both replays, stop_reason end_turn); the "
+                  "same strict parse sits in claude_signal's P4B1 path, so in 4b such a reply would be a "
+                  "HOLD at confidence 0"),
+        status=("RULED (Rob, on Claude's recommendation) - fix the defect and restart the count: "
+                "(1) claude_signal.parse_reply_p4b1, used by the P4B1 variant and both rehearsal arms: the "
+                "whole text as before; failing that, EXACTLY ONE top-level JSON object is accepted and a "
+                "parse_note records the text outside it; two or more objects are an error (ambiguous), "
+                "none the original error; the live variant's parse is unchanged; (2) the raw reply (first "
+                "4,000 characters) is kept on any P4B1 parse or schema error; (3) rehearsal_report: a "
+                "format error in any attempt stands, a call failure fixed by a re-run does not; (4) RR-1 "
+                "restarts at the first session rehearsed under the fix, read with "
+                "rehearsal_report.py --since <that date> (planned 2026-12-18)"),
+        open=False, ruled_on=dt.date(2026, 12, 18), effective=dt.date(2026, 12, 18),
+        doc="claude/F31_RR1_ParseFailure_2026-12-18.md",
+        bar="unchanged: RR-1 as pre-registered (10 complete sessions, zero RB format errors), from the restart",
+        note=("Rob, 2026-12-18 08:21 CT, verbatim: 'Yes, lets execute what needs to be done to get back on "
+              "track'. Before the fix: 2 of 232 RB rows, so about a 5% chance of 10 clean sessions [A]. "
+              "Designed after the two failures and fixed before any reply it touches; if they were "
+              "two-object replies it does not help, and the kept raw reply will show it. Sessions "
+              "12-09..12-17 stay as recorded (RR-2..RR-5 only). Never re-run shadow_4b for a date that "
+              "already has a file. A defect fix under DP-V40; applied live under Rob's 12-08 go."),
     ),
 }
 

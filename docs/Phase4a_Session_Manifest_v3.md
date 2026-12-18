@@ -1,6 +1,10 @@
 # Phase 4a Session Manifest v3: what a Claude session reads, checks and leaves behind
 
-*Claude Equity Bot · v3.0 · written 2026-12-01 · **supersedes `docs\Phase 3-C docs\Phase3C_Session_Manifest_v2.md` (2026-10-21/22)**. Companion to Daily Workflow v9.0 §11 (step 8, the Claude monitoring session). Advisory-only · no orders · not financial advice.*
+*Claude Equity Bot · v3.0 · written 2026-12-01 · **supersedes `docs\Phase 3-C docs\Phase3C_Session_Manifest_v2.md` (2026-10-21/22)**. Companion to Daily Workflow v9.1 §11 (step 8, the Claude monitoring session). Advisory-only · no orders · not financial advice.*
+
+*AMENDED 2026-12-09 (Claude, on Rob's go of 2026-12-08 09:40 CT): every Workflow reference now points to v9.1 (`docs\Daily_Workflow_v9_1_Phase4a.docx`, written 12-08, effective 12-09), Tier 1 row 5 is updated, and §8 item 2 is closed. Nothing else in this manifest changed.*
+
+*AMENDED 2026-12-18 (Claude, owed since 12-10; DP-V41 applied the same morning): §0's code rule now matches Rob's 12-08 go for live fixes; boot check B6 is added for the 4b rehearsal (F-31); §2E points to the 2026-12-16 clean-up script and its weekly cadence. Nothing else changed.*
 
 **Why v3 (F-23, found 2026-11-30).**
 - Followed literally, v2 loads the wrong record. Its Tier 1 row 1 is `docs\analyst_notes_2026-10-09.md`, frozen since 11-07 (DP-3C-bu). The record is now `docs\analyst_notes_2026-11-07.md`.
@@ -21,7 +25,7 @@
 - Claude writes only when asked, and says what it wrote.
 - Before any write: a backup of the target, and an mtime guard so a file Rob changed since it was read is never overwritten.
 - After any write: re-stage the file and compare SHA-256 with the built copy. A write is "done" only when the hashes match.
-- **Code is never written live.** It is staged in `Retired\patches\staged\<date>_<tag>\` with an `apply_<tag>.py` (hash-checked, with `--rollback`), a commit message, and a selftest run on a scratch copy. Rob applies it by hand, one command at a time.
+- **Code is written live only on Rob's go** (his standing go of 2026-12-08, "dont concern yourself with the live fixes, we need them", used for DP-V36, F-29 and DP-V41), and then only with: a selftest run on a scratch copy first; a backup of every target in `Retired\patches\backups\<date>_<tag>\`; an mtime guard; a SHA-256 read-back; and Rob's `selftest.bat` before the next run. Never during a run. Without that go, code is staged in `Retired\patches\staged\<date>_<tag>\` with an `apply_<tag>.py` (hash-checked, with `--rollback`) and a commit message, and Rob applies it by hand, one command at a time. *(Amended 2026-12-18; it read "Code is never written live".)*
 - Documents Claude writes for Rob go to the project (`claude/…`) and, when asked, to `Claude outputs\`.
 - The local notes master is spliced directly, with a backup to `Retired\patches\backups\analyst_notes_2026-11-07.md.bak-<date>`.
 
@@ -68,7 +72,7 @@ Lines that only repeat an account label a file already carries (e.g. `rulings.py
 | 2 | The latest review in the project: `claude/Phase4a_MonitoringReview_<date>.md`, plus any later rulings, pre-registration or runbook doc | Current findings, owed items, the Standing line | Whole, including addenda |
 | 3 | `python rulings.py --standing` (Claude runs it on a scratch copy of `rulings.py`) | The standing rulings registry. The notes' Standing line is a summary; the registry governs | Whole |
 | 4 | `claude/Phase3C_ExitReview_2026-11-07.md` §7–§8 (project) | **The Phase 4a mandate**: DP-3C-bq..bu, the no-prompt-change rule, the watchlist era rule and what 4a contains. It replaces the Phase 3-C kickoff in this row | §7 and §8 |
-| 5 | `docs\Daily_Workflow_v9_0_Phase4a.docx` | The operating procedure. **It is dated 11-07** and does not yet describe value.bat steps 7c–7e, PR-6, DP-V16..V19 or era W3. This manifest's §4–§6 cover those until v9.1 | §3, §6, §11, §22 on any session; the rest as needed |
+| 5 | `docs\Daily_Workflow_v9_1_Phase4a.docx` | The operating procedure, **v9.1 (written 12-08, effective 12-09)**. It covers value.bat 7c–7e, PR-6, DP-V16..V19, era W3, the F-19 lesson (R-3), 23/5 trading (DP-V28) and the 4b rehearsal (step 1b). Every change from v9.0 is tracked in `docs\Daily_Workflow_v9_1_Phase4a_redline.docx` beside it | §3, §6, §11, §22 on any session; the rest as needed |
 
 The Phase 3-C kickoff prompt and the 3-B closeout memo move to §3 2F. They are history, read only to revisit a closed question.
 
@@ -83,6 +87,7 @@ Each check exists because the gap it catches has happened.
 | B3 | **Git state:** what is committed, what is pushed, what is staged but not applied | `.git\logs\HEAD`; `refs\heads\main` against `refs\remotes\origin\main`; the folders in `Retired\patches\staged\` | The patch chain left unapplied 11-21 → 11-30; six unpushed commits on 11-30 |
 | B4 | **No lost exhibit:** every `value_card_<date>.json` has its `implied_return_<date>.md` in the root or `exhibits\archive\` | Two listings (until the proposed F-21 guard lands) | F-21 (lost 11-05/06, found 11-30) |
 | B5 | **The evening chain ran in order:** file times of closes → scan → review → value → report-copy save | Device mtimes | The 11-23 cohort never pasted; the late 11-27 card |
+| B6 | **The 4b rehearsal ran every session and was read:** a `logs\shadow_4b_<date>.jsonl` for every session since the RR-1 restart (2026-12-18, DP-V41), each written once (no date re-run), and a `rehearsal_report_<date>.md` after the newest, read with `--since` the restart date | Listing of `logs\` and the root; the readout's RR-1 line | 12-11..12-15 not rehearsed; the 12-16 RR-1 FAIL unread for two days (F-31) |
 
 Each failed check is reported in the session's verdict, never fixed silently.
 
@@ -92,7 +97,7 @@ Each failed check is reported in the session's verdict, never fixed silently.
 
 ### 2A · Daily monitoring and closing review (Workflow step 8)
 
-**Before the session**, the evening block (Workflow v9.0 §3) has run in order:
+**Before the session**, the evening block (Workflow v9.1 §3) has run in order:
 1. paste and save;
 2. `enter_closes --catch-up`, then the departing-names line;
 3. `scan.bat`;
@@ -166,9 +171,9 @@ The master, its newest backups (`logs\` and `logs\Retired\`), and both ledgers. 
 ### 2E · Repo and housekeeping
 
 - `.gitignore`, `.git\info\exclude` (the notes masters), and `git status --short`.
-- The latest clean-up script and its manifest. `Retired\patches\cleanup_2026-11-30.py` is the model: dry run, then APPLY; it moves and never deletes; it writes an undo script.
+- The latest clean-up script and its manifest. `Retired\patches\cleanup_2026-12-16.py` (successor to 11-30's) is the model: dry run, then APPLY; it moves and never deletes; it writes an undo script. **Run it weekly** (Fridays, or the last session of the week), so the root keeps three sessions of exhibits.
 - `Retired\patches\staged\` (applied folders move to `backups\staged\` at the next clean-up).
-- Workflow v9.0 §22 governs.
+- Workflow v9.1 §22 governs.
 - One git command at a time, in Command Prompt, not PowerShell.
 
 ### 2F · History (only to revisit a closed question)
@@ -214,7 +219,7 @@ The master, its newest backups (`logs\` and `logs\Retired\`), and both ledgers. 
 - **Closes are entered after 16:15 ET and can still be provisional** (F-19). A sub-cent close is the tell. The master holds official unadjusted closes; the log series can be back-adjusted after a distribution (SND, F-17), so Check F items are adjudicated against an outside Close, never by digit signature alone.
 - **Bot-absent sessions** are declared in `trading_calendar.BOT_ABSENT` before they happen. One added afterwards is an AMENDMENT (the TG/TG2 precedent).
 - **One-time reads are protected in code** (DP-3C-bb).
-- **The phase token stays `[PHASE 3-C DRY RUN]`** and the era `A-S1D2-B1-E1` (Workflow v9.0, "READ THIS FIRST"). Parsers read it; renaming it is its own change.
+- **The phase token stays `[PHASE 3-C DRY RUN]`** and the era `A-S1D2-B1-E1` (Workflow v9.1, "READ THIS FIRST"). Parsers read it; renaming it is its own change.
 - **`main.py` is CRLF.** Check line endings after any edit.
 
 **Instruments**
@@ -224,7 +229,7 @@ The master, its newest backups (`logs\` and `logs\Retired\`), and both ledgers. 
 - **DP-V2** is a counterfactual, counts only, stop 2026-12-31. Rows resting on a regenerated exhibit print `regen` (F-21, DP-V24).
 
 **The record**
-- **Every session ends with its splice** in `docs\analyst_notes_2026-11-07.md`, the same session or the next (Workflow v9.0 §11). A review in the project is not the record (F-22).
+- **Every session ends with its splice** in `docs\analyst_notes_2026-11-07.md`, the same session or the next (Workflow v9.1 §11). A review in the project is not the record (F-22).
 - **Upcoming is a single block,** replaced, never appended beside. The superseded block is stamped in place.
 - **Corrections are dated and attributed,** never silent. Inconvenient findings are flagged, and a ruling that moves a count says which way.
 - **Rob's words are quoted verbatim** with time; reasons go to the journal (local), and only public context goes to the registry (DP-3C-bi).
@@ -269,7 +274,7 @@ The master, its newest backups (`logs\` and `logs\Retired\`), and both ledgers. 
 ## 8 · Housekeeping for this manifest
 
 1. v2 stays at `docs\Phase 3-C docs\Phase3C_Session_Manifest_v2.md`, with a SUPERSEDED line at its top (2026-12-01). The next clean-up may move it to `docs\Archived\` with `git mv`.
-2. **Daily Workflow v9.1 is owed.** v9.0 (11-07) lacks value.bat 7c–7e, PR-6, DP-V16..V19, era W3, the F-19 lesson and this manifest's boot checks.
+2. ~~Daily Workflow v9.1 is owed.~~ **Closed 2026-12-08:** v9.1 is written (`docs\Daily_Workflow_v9_1_Phase4a.docx`, with its redline). It points to this manifest for the boot checks (B1–B5) rather than copying them. v9.0 stays in `docs\` until the next clean-up moves it to `docs\Archived\` with `git mv`.
 3. **Keep this manifest current.** Add a row whenever a runner starts writing a new exhibit, and update §6 at each ruling. B2 checks the registry; nothing checks this file except the next session's read of it.
 
 *Advisory-only · no orders · not financial advice.*

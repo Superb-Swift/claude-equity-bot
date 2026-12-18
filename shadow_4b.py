@@ -170,12 +170,15 @@ def call(cs, system, user, ticker):
     if res["stop_reason"] == "max_tokens":
         res["error"] = "truncated at max_tokens"
         return res
-    txt = cs._response_text(r).strip().replace("```json", "").replace("```", "").strip()
+    raw = cs._response_text(r)
     try:
-        sig = json.loads(txt)
+        sig, note = cs.parse_reply_p4b1(raw)                    # F-31 (DP-V41)
     except json.JSONDecodeError as e:
         res["error"] = "JSON parse error: %s" % e.msg
+        res["raw_reply"] = raw[:4000]
         return res
+    if note:
+        res["parse_note"] = note
     for k in ("signal", "confidence", "time_horizon", "data_quality", "reasoning",
               "position_note", "risk_flags"):
         res[k] = sig.get(k)
@@ -188,6 +191,7 @@ def call(cs, system, user, ticker):
         bad.append("data_quality")
     if bad:
         res["error"] = "schema: " + ", ".join(bad)
+        res["raw_reply"] = raw[:4000]
     return res
 
 
@@ -403,6 +407,21 @@ def selftest():
             cs.client = stub3
             res = call(cs, cs.SYSTEM_PROMPT_P4B1, "x", "TST")
             ok("an out-of-schema reply is an error", (res.get("error") or "").startswith("schema"))
+            ok("F-31: the out-of-schema reply is kept for diagnosis", "STRONG BUY" in res.get("raw_reply", ""))
+            good = '{"signal": "HOLD", "confidence": 55, "data_quality": "HIGH", "reasoning": "r"}'
+            stub4 = _A()
+            stub4.messages.create = lambda **kw: _R(good + "\n\nI kept confidence flat.")
+            cs.client = stub4
+            res = call(cs, cs.SYSTEM_PROMPT_P4B1, "x", "TST")
+            ok("F-31: one object + trailing text -> a signal, with a parse note",
+               not res.get("error") and res.get("signal") == "HOLD" and res.get("parse_note", "").startswith("recovered"))
+            stub5 = _A()
+            stub5.messages.create = lambda **kw: _R(good + "\n" + good.replace("55", "60"))
+            cs.client = stub5
+            res = call(cs, cs.SYSTEM_PROMPT_P4B1, "x", "TST")
+            ok("F-31: two objects -> an error, never a guess, raw reply kept",
+               (res.get("error") or "").startswith("JSON parse error: ambiguous") and "signal" not in res
+               and res.get("raw_reply", "").count('"signal"') == 2)
         finally:
             cs.client = real
         # calendar, point in time

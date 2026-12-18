@@ -539,6 +539,41 @@ def _response_text(response):
     return "".join(out)
 
 
+def parse_reply_p4b1(raw_text):
+    """F-31 (DP-V41): the P4B1 reply parser. Returns (signal_dict, note).
+
+    The live variant keeps its own one-line json.loads in get_signal, byte for
+    byte. For P4B1 (and the rehearsal's two arms) a reply is read as follows:
+      1. code fences stripped, then json.loads on the whole text, as before;
+      2. if that fails, every top-level JSON object in the text is decoded
+         (json.JSONDecoder.raw_decode at each '{' outside an object already read);
+         EXACTLY ONE object -> accepted, and the note says how many characters
+         of text sat outside it; TWO OR MORE -> an error ("ambiguous"), never a
+         guess between drafts; NONE -> the original JSONDecodeError.
+    Raises json.JSONDecodeError on failure, so callers keep their except path."""
+    txt = raw_text.replace("```json", "").replace("```", "").strip()
+    try:
+        return json.loads(txt), None
+    except json.JSONDecodeError as first:
+        dec, objs, i = json.JSONDecoder(), [], txt.find("{")
+        while i != -1:
+            try:
+                obj, end = dec.raw_decode(txt, i)
+            except json.JSONDecodeError:
+                i = txt.find("{", i + 1)
+                continue
+            if isinstance(obj, dict):
+                objs.append((i, end, obj))
+            i = txt.find("{", end)
+        if len(objs) == 1:
+            i, end, obj = objs[0]
+            outside = len(txt[:i].strip()) + len(txt[end:].strip())
+            return obj, "recovered: one JSON object, %d char(s) of text outside it" % outside
+        if len(objs) > 1:
+            raise json.JSONDecodeError("ambiguous: %d JSON objects in the reply" % len(objs), txt, objs[1][0])
+        raise first
+
+
 # =============================================================================
 # SIGNAL GENERATION
 # =============================================================================
@@ -616,8 +651,14 @@ def get_signal(ticker: str, quote: dict, position: dict = None,
             }
 
         raw_text = _response_text(response).strip()
-        clean_text = raw_text.replace("```json", "").replace("```", "").strip()
-        signal = json.loads(clean_text)
+        is_p4b1 = str(prompt_variant).upper() == P4B1
+        if is_p4b1:
+            signal, parse_note = parse_reply_p4b1(raw_text)     # F-31 (DP-V41)
+            if parse_note:
+                signal["parse_note"] = parse_note
+        else:
+            clean_text = raw_text.replace("```json", "").replace("```", "").strip()
+            signal = json.loads(clean_text)
 
         signal["model"]         = gen["model"]
         signal["input_tokens"]  = response.usage.input_tokens
@@ -637,7 +678,9 @@ def get_signal(ticker: str, quote: dict, position: dict = None,
             "confidence" : 0,
             "reasoning"  : "Signal generation failed — JSON parse error.",
             "risk_flags" : ["parse_error"],
-            "error"      : str(e)
+            "error"      : str(e),
+            **({"raw_reply": raw_text[:4000], "prompt_variant": prompt_variant}
+               if str(prompt_variant).upper() == P4B1 else {}),
         }
 
     except Exception as e:
@@ -814,6 +857,42 @@ def _selftest():
             "truncated" in sigt.get("risk_flags", []) and sigt.get("confidence") == 0)
     finally:
         client = real
+
+    # F-31 (DP-V41): the P4B1 parser, and the live path unchanged
+    pr, note = parse_reply_p4b1(ok_json)
+    chk("F-31: a clean reply parses with no note", pr.get("signal") == "BUY" and note is None)
+    pr, note = parse_reply_p4b1(ok_json + "\n\nNote: confidence held flat.")
+    chk("F-31: one object + trailing text -> recovered, note counts the text",
+        pr.get("confidence") == 71 and note.startswith("recovered") and "27 char" in note, note)
+    pr, note = parse_reply_p4b1("Here is the signal:\n```json\n" + ok_json + "\n```")
+    chk("F-31: leading prose and fences -> recovered", pr.get("ticker") == "TST" and note.startswith("recovered"))
+    nested = '{"ticker": "TST", "signal": "HOLD", "confidence": 50, "data_quality": "HIGH", "x": {"a": {"b": 1}}} ok'
+    pr, note = parse_reply_p4b1(nested)
+    chk("F-31: a nested object is one object, not three", pr.get("x") == {"a": {"b": 1}} and note.startswith("recovered"))
+    for bad, want in ((ok_json + "\n" + ok_json.replace("71", "73"), "ambiguous: 2"),
+                      ("no json here at all", "Expecting value"),
+                      ('{"ticker": "TST", "signal": "BU', "Unterminated")):
+        try:
+            parse_reply_p4b1(bad)
+            chk("F-31: %r is an error" % want, False)
+        except json.JSONDecodeError as e:
+            chk("F-31: %s -> an error (%s)" % (want.split(":")[0], e.msg[:40]), want in e.msg, e.msg)
+    real2 = client
+    try:
+        client = _Stub(_R([_K(), _T(ok_json + " trailing words")]))
+        live_sig = get_signal("TST", q, prompt_variant="A-S1D2-B1-E1")
+        chk("F-31: the LIVE variant is unchanged - trailing text is still a parse error there",
+            "parse_error" in live_sig.get("risk_flags", []) and "raw_reply" not in live_sig)
+        client = _Stub(_R([_K(), _T(ok_json + " trailing words")]))
+        p_sig = get_signal("TST", q, prompt_variant="P4B1", volume_history=vh)
+        chk("F-31: P4B1 recovers it and records the note", p_sig.get("signal") == "BUY"
+            and (p_sig.get("parse_note") or "").startswith("recovered"))
+        client = _Stub(_R([_K(), _T(ok_json + ok_json)]))
+        p_bad = get_signal("TST", q, prompt_variant="P4B1", volume_history=vh)
+        chk("F-31: P4B1 two objects -> parse error with the raw reply kept",
+            "parse_error" in p_bad.get("risk_flags", []) and p_bad.get("raw_reply", "").startswith('{"ticker"'))
+    finally:
+        client = real2
 
     # guard edges
     g, n = guard_low_base_yoy("  A  $1  YoY +299.9%\n  B  $1  YoY +300.0%\n  C  $1  YoY -73.7%\n  D  $1  vs $2.0M prior year")

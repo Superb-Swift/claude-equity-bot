@@ -112,10 +112,21 @@ def load_session(d, logs_dir):
     else:
         notes.append("no live log")
     sp = os.path.join(logs_dir, "shadow_4b_%s.jsonl" % d)
+    fmt_err = {}                                 # F-31 (DP-V41): (arm, ticker) -> first FORMAT error
     for ln in open(sp, encoding="utf-8"):
         if ln.strip():
             r = json.loads(ln)
-            arms[r["arm"]][r["ticker"]] = r          # the last attempt per name wins
+            e = r.get("error") or ""
+            if e and not e.startswith("call failed") and (r["arm"], r["ticker"]) not in fmt_err:
+                fmt_err[(r["arm"], r["ticker"])] = e
+            arms[r["arm"]][r["ticker"]] = r          # the last attempt per name wins (for the metrics)
+    # A format error (truncated, unparseable, out of schema) in ANY attempt stands for RR-1:
+    # a re-run that re-sends a failed name cannot turn it into a clean row. A call failure
+    # (network, API) that a re-run fixes is not a format error.
+    for (a, tk), e in fmt_err.items():
+        if not arms[a][tk].get("error"):
+            arms[a][tk] = dict(arms[a][tk], error=e, retried_after_format_error=True)
+            notes.append("%s %s: format error kept after a later clean attempt (%s)" % (a, tk, e))
     return arms, inputs, notes
 
 
@@ -290,6 +301,16 @@ def selftest():
             fh.write(json.dumps({"arm": "RB", "ticker": "TF", "error": "truncated at max_tokens"}) + "\n")
         _, _, _, rr1b, errsb, _ = build(tmp)
         ok("an RB error in a complete session -> RR-1 FAIL", rr1b == "FAIL" and errsb == 1, rr1b)
+        # F-31: a later clean attempt does not erase a format error; a fixed call failure does not count
+        with open(os.path.join(tmp, "shadow_4b_%s.jsonl" % d), "a") as fh:
+            fh.write(json.dumps({"arm": "RB", "ticker": "TF", "signal": "HOLD", "confidence": 50}) + "\n")
+            fh.write(json.dumps({"arm": "RB", "ticker": "TG", "error": "call failed: connection reset"}) + "\n")
+            fh.write(json.dumps({"arm": "RB", "ticker": "TG", "signal": "HOLD", "confidence": 50}) + "\n")
+        _, _, _, rr1c, errsc, notesc = build(tmp)
+        ok("F-31: a re-sent name keeps its format error (RR-1 still FAIL, 1 error)",
+           rr1c == "FAIL" and errsc == 1 and any("format error kept" in n for n in notesc), (rr1c, errsc))
+        _, _, _, rr1d, errsd, _ = build(tmp, since=d + dt.timedelta(days=1))
+        ok("F-31: --since after the failed session leaves it out of the count", errsd == 0, (rr1d, errsd))
     w = max(len(n) for n, _, _ in checks)
     for n, p, dtl in checks:
         print("  %s  %-*s  %s" % ("PASS" if p else "FAIL", w, n, dtl))
