@@ -798,6 +798,15 @@ def selftest():
              {"price": 50.0, "trade_time_ms": stamp(d04, 15, 20)}, at(d04, 17, 0), 50.0, "= candle"),
             ("a 12:59 stamp is not a close -> same evening HELD", d04, 50.0,
              {"price": 50.0, "trade_time_ms": stamp(d04, 12, 59)}, at(d04, 17, 0), None, "same-evening"),
+            # DP-V42 (2026-12-18): Schwab's post-close update is stamped 16:10:00.00x ET (F-30).
+            ("DP-V42: a 16:10:00.003 update that agrees -> the regular price", d04, 50.0,
+             {"price": 50.0, "trade_time_ms": stamp(d04, 16, 10) + 3}, at(d04, 17, 0), 50.0, "= candle"),
+            ("DP-V42: a 16:10 update that disagrees -> HELD", d04, 50.0,
+             {"price": 50.17, "trade_time_ms": stamp(d04, 16, 10) + 3}, at(d04, 17, 0), None, "HELD (FINDING)"),
+            ("DP-V42: 16:10:00.999 is the last stamp in the window", d04, 50.0,
+             {"price": 50.0, "trade_time_ms": stamp(d04, 16, 10) + 999}, at(d04, 17, 0), 50.0, "= candle"),
+            ("DP-V42: a 16:10:01 stamp is past it -> same evening HELD", d04, 50.0,
+             {"price": 50.0, "trade_time_ms": stamp(d04, 16, 10, 1)}, at(d04, 17, 0), None, "same-evening"),
         ]
         for label, d, cndl, reg, now, want, text in cases:
             got_c, why = roc.dual_channel_close(d, cndl, reg, now)

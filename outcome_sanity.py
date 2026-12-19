@@ -236,6 +236,16 @@ VERIFIED_REAL_MOVES = {
         "2026-11-06 log's H1 trace carries 120.61 (Check F agrees). The "
         "2026-11-06 scan printed -21.06% trail5d.",
     ),
+    ("CBRS", 3214): (
+        "2026-11-19", "+20d", 142.52,
+        "2026-12-18 catch-up review (Claude); verified by Rob 2026-12-18 16:31 CT "
+        "in his words: \"CBRS made that move it's valid\". Corroborated outside "
+        "Check C: the same row's +10d cell (105.36) equals the 2026-12-04 close "
+        "found on the web that evening; 142.52 is +35.3% on that close over 10 "
+        "sessions. The +20d close was entered "
+        "2026-12-18 by the departing-names line. Real move in a MEDIUM-DQ "
+        "high-vol name.",
+    ),
 }
 
 # ------------------------------------------------------- Check F allowlist

@@ -286,9 +286,14 @@ def candle_close_ready(on_date, now=None):
 
 # R-3 / DP-V31 (Rob, 2026-12-08: "I agree with your R-3 option"). Two channels
 # at entry, instead of one channel checked the next morning.
-R3_TOL = 0.0051            # Check F's tolerance: a 2dp print against a full-precision close
-R3_STAMP_FROM = (13, 0)    # an early-close session ends 13:00 ET
-R3_STAMP_UNTIL = (16, 1)   # a regular session's close is stamped 16:00:xx ET
+# DP-V42 (Rob, 2026-12-18, D-9 option A): the window runs to 16:10:00.999 ET.
+# Schwab re-stamps most NYSE/Arca names' official close at 16:10:00.00x ET, a
+# fixed post-close update, not a trade (F-30). On 2026-12-10 all 5 such names
+# probed equalled the settled close to the cent in 13 of 13 master cells. The
+# candle agreement within R3_TOL is unchanged and still holds any disagreement.
+R3_TOL = 0.0051                # Check F's tolerance: a 2dp print against a full-precision close
+R3_STAMP_FROM = (13, 0, 0)     # an early-close session ends 13:00 ET
+R3_STAMP_UNTIL = (16, 10, 1)   # exclusive (h, m, s): the 16:00:xx close and the 16:10:00.xxx update (DP-V42)
 
 
 def dual_channel_close(on_date, candle, regular, now=None):
@@ -298,7 +303,8 @@ def dual_channel_close(on_date, candle, regular, now=None):
     `regular` : {"price", "trade_time_ms"} from schwab_client.get_regular_closes,
                 or None.
     The regular-session price counts only when its stamp is on `on_date`, at
-    the session's close (13:00-16:00:xx ET). Then:
+    the session's close (13:00 to 16:10:00.999 ET; DP-V42 widened it from
+    16:00:xx). Then:
       * it agrees with the candle within R3_TOL -> enter the regular price;
       * it disagrees -> HOLD the cell (FINDING), never enter either number;
       * no candle -> HOLD.
@@ -319,7 +325,7 @@ def dual_channel_close(on_date, candle, regular, now=None):
     if regular and regular.get("price") and regular.get("trade_time_ms"):
         stamp = datetime.datetime.fromtimestamp(regular["trade_time_ms"] / 1000,
                                                 tz=datetime.timezone.utc).astimezone(et)
-        if stamp.date() == on_date and R3_STAMP_FROM <= (stamp.hour, stamp.minute) < R3_STAMP_UNTIL:
+        if stamp.date() == on_date and R3_STAMP_FROM <= (stamp.hour, stamp.minute, stamp.second) < R3_STAMP_UNTIL:
             reg_px = float(regular["price"])
     if reg_px is not None:
         if candle is None:

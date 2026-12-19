@@ -136,3 +136,7 @@ implied_vol_*.md
 implied_vol_*.json
 paste_*.tsv
 commit_msg_*.txt
+# The 23/5 candle probe's and the 4b rehearsal's dated exhibits (cleanup 2026-12-16)
+candle_probe_*.md
+candle_probe_*.json
+rehearsal_report_*.md

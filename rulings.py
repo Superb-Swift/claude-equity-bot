@@ -1557,7 +1557,8 @@ RULINGS = {
     "DP-V31": dict(
         dp="DP-V31",
         question="F-19's standing choice: how a session's close is entered",
-        status=("RULED (Rob) - option (c), R-3: the close is entered from the quote's regular-session "
+        status=("AMENDED 2026-12-18 by DP-V42: the stamp window now runs to 16:10:00.999 ET. "
+                "RULED (Rob) - option (c), R-3: the close is entered from the quote's regular-session "
                 "price (regular.regularMarketLastPrice) stamped on that session at its close "
                 "(13:00-16:00:xx ET), only when the daily candle agrees within 0.0051; a disagreement "
                 "HOLDS the cell for the next morning's settled candle (FINDING). A same-evening entry "
@@ -1768,6 +1769,28 @@ RULINGS = {
               "two-object replies it does not help, and the kept raw reply will show it. Sessions "
               "12-09..12-17 stay as recorded (RR-2..RR-5 only). Never re-run shadow_4b for a date that "
               "already has a file. A defect fix under DP-V40; applied live under Rob's 12-08 go."),
+    ),
+    "DP-V42": dict(
+        dp="DP-V42",
+        question=("F-30 (D-9): R-3 holds about two thirds of the names each evening because Schwab "
+                  "stamps their regular-session price 16:10:00.00x ET, outside DP-V31's 13:00-16:00:xx "
+                  "window; is that stamp a close?"),
+        status=("RULED (Rob, on Claude's recommendation) - option A: DP-V31's window runs from 13:00 to "
+                "16:10:00.999 ET on the session (repair_outcome_close R3_STAMP_UNTIL = (16, 10, 1), "
+                "compared to the second); the candle agreement within 0.0051 is unchanged and still "
+                "HOLDS any disagreement; nothing else in R-3 or the DP-V28 window changes"),
+        open=False, ruled_on=dt.date(2026, 12, 18), effective=dt.date(2026, 12, 18),
+        doc="claude/Phase4a_MonitoringReview_2026-12-18.md",
+        bar="none: a sourcing rule (enter_closes --selftest, R-3 cases 10 -> 14, 4 for DP-V42)",
+        note=("Rob, 2026-12-18 16:58 CT, verbatim: 'Your recommendation makes the most sense for D-9'. "
+              "Evidence (F-30): on 12-10, 23 of 33 names carried 16:10:00.00x stamps; the 5 probed "
+              "(SPY, KO, JPM, XLV, SCHD) equalled the evening candle and the settled master cells, 13 of "
+              "13 cells across 7 names, and AAPL's closes 12-10..12-15 equal outside price pages, 4 of "
+              "4. On 12-18 the guard held AAPL (regular 337.76 at 16:00 vs candle 337.932) whatever the "
+              "stamp. Options not taken: B (to the end of the evening window; beyond the evidence), C "
+              "(as ruled). Ruled before Saturday's catch-up, which stays a confirming read: a 16:10 "
+              "price that differs from its settled close reopens this. A defect fix under DP-V40; "
+              "applied live under Rob's 12-08 go."),
     ),
 }
 
