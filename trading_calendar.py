@@ -81,6 +81,15 @@ sessions, so they are marked AMENDMENT even though the absence was declared in
 advance on 11-23. The realised gap is two sessions (11-24, 11-25); the cohort
 list steps 11-23 -> 11-27. Recorded in the pre-registration's 11-27 amendment.
 
+FOURTH GAP (2026-12-22): 2026-12-21 (Mon) was a planned run and was NOT run
+(the operator was away all day for a family matter). It is added AFTER the
+fact, declared as an AMENDMENT. 2026-12-23 (Wed) and 2026-12-24 (Thu, NYSE
+early close) are added BEFORE the sessions: the operator is away for the
+holiday and the bot will not run. 2026-12-25 is the holiday, by rule. The bot
+runs on 2026-12-22 and next on 2026-12-28, so the cohort list steps
+12-18 -> 12-22 -> 12-28. Recorded in
+`Phase4a_HolidayGap_PreRegistration_2026-12-22.md`. No horizon moves.
+
 Advisory-only - no orders - not financial advice.
 """
 
@@ -125,6 +134,18 @@ BOT_ABSENT = {
     _dt.date(2026, 11, 25): ("AMENDMENT 2026-11-27 -- operator away (Thanksgiving), no run; "
                              "declared 2026-11-23, code entry added after the session",
                              "Phase4a_ThanksgivingGap_PreRegistration_2026-11-23.md"),
+    # AMENDMENT, added 2026-12-22 AFTER the session: 12-21 was a planned run
+    # and was missed (operator away all day, a family matter). Declared, not
+    # hidden.
+    _dt.date(2026, 12, 21): ("AMENDMENT 2026-12-22 -- planned run missed (operator away, family "
+                             "matter); recorded after the fact",
+                             "Phase4a_HolidayGap_PreRegistration_2026-12-22.md"),
+    # Added 2026-12-22, BEFORE the sessions (operator away for the holiday; the
+    # bot runs 12-22 and next on 12-28). Not an amendment: nothing here was missed.
+    _dt.date(2026, 12, 23): ("operator away (holiday) -- no run",
+                             "Phase4a_HolidayGap_PreRegistration_2026-12-22.md"),
+    _dt.date(2026, 12, 24): ("operator away (holiday; NYSE early close) -- no run",
+                             "Phase4a_HolidayGap_PreRegistration_2026-12-22.md"),
 }
 
 
@@ -414,6 +435,33 @@ def selftest(tracker: str | None = None) -> int:
         BOT_ABSENT.update(_saved3)
     ok &= _check("NEGATIVE: without the entries both are MISSED RUNS",
                  _neg3["missing"], [D(2026, 11, 24), D(2026, 11, 25)])
+
+    # The FOURTH gap (2026-12-22): 12-21 missed (AMENDMENT), 12-23 and 12-24
+    # declared before. Resolution dates land IN the gap and must not move.
+    for _d in (D(2026, 12, 21), D(2026, 12, 23), D(2026, 12, 24)):
+        ok &= _check(f"{_d} IS a session (bot absent, market open)", is_trading_day(_d), True)
+    ok &= _check("2026-12-25 Christmas is NOT a session", is_trading_day(D(2026, 12, 25)), False)
+    ok &= _check("...12-21 is marked as an AMENDMENT; 12-23 and 12-24 are not",
+                 (BOT_ABSENT[D(2026, 12, 21)][0].startswith("AMENDMENT"),
+                  BOT_ABSENT[D(2026, 12, 23)][0].startswith("AMENDMENT"),
+                  BOT_ABSENT[D(2026, 12, 24)][0].startswith("AMENDMENT")), (True, False, False))
+    ok &= _check("+20d from 2026-11-20 lands IN the gap (12-21)", shift_sessions(D(2026, 11, 20), 20), D(2026, 12, 21))
+    ok &= _check("+5d from 2026-12-16 lands IN the gap (12-23)", shift_sessions(D(2026, 12, 16), 5), D(2026, 12, 23))
+    ok &= _check("+5d from 2026-12-17 lands IN the gap (12-24)", shift_sessions(D(2026, 12, 17), 5), D(2026, 12, 24))
+    ok &= _check("+5d from 2026-12-22 crosses the gap = 2026-12-30", shift_sessions(D(2026, 12, 22), 5), D(2026, 12, 30))
+    _hg = [D(2026, 12, 17), D(2026, 12, 18), D(2026, 12, 22), D(2026, 12, 28)]
+    _rec4 = reconcile_against_cohorts(_hg)
+    ok &= _check("realised gap 12-18 -> 12-22 -> 12-28: nothing unexplained", _rec4["missing"], [])
+    ok &= _check("...all three sessions named",
+                 _rec4["absent_expected"], [D(2026, 12, 21), D(2026, 12, 23), D(2026, 12, 24)])
+    ok &= _check("...and no cohort row is an extra", _rec4["extra"], [])
+    _saved4 = {d: BOT_ABSENT.pop(d) for d in (D(2026, 12, 21), D(2026, 12, 23), D(2026, 12, 24))}
+    try:
+        _neg4 = reconcile_against_cohorts(_hg)
+    finally:
+        BOT_ABSENT.update(_saved4)
+    ok &= _check("NEGATIVE: without the entries all three are MISSED RUNS",
+                 _neg4["missing"], [D(2026, 12, 21), D(2026, 12, 23), D(2026, 12, 24)])
 
     # The historical horizon mappings the record already relies on.
     ok &= _check("+5d from 2026-08-19 = 2026-08-26", shift_sessions(D(2026, 8, 19), 5), D(2026, 8, 26))

@@ -62,5 +62,8 @@ jobs:
           python rehearsal_report.py --selftest
           python p4b_arms.py --selftest
           python log_tracker_crosscheck.py --selftest
+          # ADDED 2026-12-19 (B-1/B-2): the P4B1 wiring and capture v3; offline, stubbed
+          python input_capture.py --selftest
+          python main.py --selftest
       - name: DP-T1 - no order path exists in the repository
         run: python advisory_guard.py

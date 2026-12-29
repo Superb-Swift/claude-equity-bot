@@ -45,6 +45,28 @@ WHY IT CANNOT CHANGE WHAT THE MODEL SEES (DP-3C-ai)
     * main.py wraps the call in its own try/except: any failure here leaves
       the version-1 record intact and the run unaffected (fail-open).
 
+VERSION 3 (B-1/B-2, Phase 4b pre-registration v1.1 section 4; built 2026-12-19)
+    Every version-2 field keeps its meaning and its value, so every v2 reader
+    (shadow_4b's RA arm, claude_signal's captured-day check, feed_consistency)
+    reads a v3 record unchanged. Added:
+    prompt_variant    the variant main.py sent (the era stamp while 4b is
+                      dark; "P4B1" from rulings.PHASE_4B_FROM)
+    p4b1              the three P4B1-only inputs, recorded on EVERY run (dark
+                      too): volume_history (4b-7, completed sessions),
+                      event and calendar_file_date (4b-2), as_of_et (line 1's
+                      capture clock), errors (fail-open notes), and the P4B1
+                      prompt's own fingerprint (user_prompt_sha256 / _chars)
+                      and yoy_guarded (4b-3). rebuild_from_record_p4b1()
+                      replays it.
+    sent_prompt_sha256
+                      the fingerprint of the prompt actually sent: the
+                      version-2 user_prompt_sha256 while dark, the P4B1 one
+                      from the go-live. user_prompt_sha256 itself stays the
+                      pre-4b assembly always, so a v2 replay never changes
+                      meaning.
+    Still not a DP-3C-ai change while dark: the 4b inputs reach the record
+    only, never a prompt (main.py --selftest).
+
 PRIVACY
     Holdings now reach logs/inputs_<date>.jsonl, which is git-ignored
     (logs/* with three named exceptions, none of them inputs). The position
@@ -65,8 +87,9 @@ import json
 import re
 import sys
 
-CAPTURE_VERSION = 2
+CAPTURE_VERSION = 3          # 3 from 2026-12-19 (B-2): + prompt_variant, p4b1, sent_prompt_sha256
 PROMPT_MIRROR = "claude_signal.get_signal assembly as of 2026-11-03"
+P4B1_MIRROR = "claude_signal.build_user_prompt(variant='P4B1') as of 2026-12-08 (DP-V29..V33)"
 
 _ACCOUNT_NUM_RE = re.compile(r"Account (\d{4,})")
 
@@ -110,9 +133,25 @@ def rebuild_user_prompt(quote, position, headlines, price_history,
     return "\n".join(parts)
 
 
+def _p4b1_prompt(q, position, headlines, price_history, prior_signals,
+                 extra_context, p4b1, cs, position_lines=None):
+    """(prompt, yoy_guarded): the P4B1 user prompt from claude_signal's own
+    builder, exactly as get_signal(prompt_variant="P4B1") assembles it."""
+    prompt, info = cs.build_user_prompt(
+        q, position=position, headlines=headlines, metrics=None,
+        price_history=price_history, prior_signals=prior_signals,
+        extra_context=extra_context or "", variant=cs.P4B1,
+        position_lines=position_lines,
+        volume_history=p4b1.get("volume_history"), event=p4b1.get("event"),
+        as_of_et=p4b1.get("as_of_et"))
+    return prompt, info.get("yoy_guarded", 0)
+
+
 def prompt_sections(quote, position, headlines, price_history, prior_signals,
-                    extra_context, cs=None):
-    """The fields change D adds to an inputs record. Reads its arguments only."""
+                    extra_context, cs=None, p4b1=None, prompt_variant=None):
+    """The fields change D adds to an inputs record, plus version 3's
+    (prompt_variant, p4b1, sent_prompt_sha256) when main.py supplies them.
+    Reads its arguments only."""
     if cs is None:
         import claude_signal as cs
     q = quote or {}
@@ -121,7 +160,7 @@ def prompt_sections(quote, position, headlines, price_history, prior_signals,
     position_lines, masked = _mask_account_numbers(cs._build_position_section(position))
     prompt = rebuild_user_prompt(q, position, headlines, price_history,
                                  prior_signals, extra_context, cs=cs)
-    return {
+    out = {
         "capture_version": CAPTURE_VERSION,
         "quote": dict(q),
         "quote_lines": quote_lines,
@@ -132,6 +171,26 @@ def prompt_sections(quote, position, headlines, price_history, prior_signals,
         "user_prompt_chars": len(prompt),
         "prompt_mirror": PROMPT_MIRROR,
     }
+    if p4b1 is not None:
+        p4, guarded = _p4b1_prompt(q, position, headlines, price_history, prior_signals,
+                                   extra_context, p4b1, cs)
+        out["p4b1"] = {
+            "volume_history": [dict(v) for v in (p4b1.get("volume_history") or [])],
+            "event": dict(p4b1["event"]) if p4b1.get("event") else None,
+            "calendar_file_date": p4b1.get("calendar_file_date"),
+            "as_of_et": p4b1.get("as_of_et"),
+            "errors": list(p4b1.get("errors") or []),
+            "user_prompt_sha256": hashlib.sha256(p4.encode("utf-8")).hexdigest(),
+            "user_prompt_chars": len(p4),
+            "yoy_guarded": guarded,
+            "prompt_mirror": P4B1_MIRROR,
+        }
+    if prompt_variant is not None:
+        out["prompt_variant"] = prompt_variant
+        sent_p4 = str(prompt_variant).upper() == str(cs.P4B1).upper() and "p4b1" in out
+        out["sent_prompt_sha256"] = (out["p4b1"]["user_prompt_sha256"] if sent_p4
+                                     else out["user_prompt_sha256"])
+    return out
 
 
 def rebuild_from_record(rec, cs=None):
@@ -161,6 +220,24 @@ def rebuild_from_record(rec, cs=None):
     prompt = "\n".join(parts)
     sha = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
     return prompt, sha == rec.get("user_prompt_sha256")
+
+
+def rebuild_from_record_p4b1(rec, cs=None):
+    """Replay a version-3 record into the P4B1 user prompt (B-2: "a P4B1
+    prompt replays to its fingerprint"). Uses the record's rendered position
+    lines and its p4b1 block. Returns (prompt, sha_matches); (None, False)
+    for a record without a p4b1 block (version 1 or 2)."""
+    if cs is None:
+        import claude_signal as cs
+    p4 = rec.get("p4b1")
+    if not isinstance(p4, dict):
+        return None, False
+    prompt, _ = _p4b1_prompt(rec.get("quote") or {}, None, rec.get("headlines"),
+                             rec.get("price_history"), rec.get("prior_signals"),
+                             rec.get("extra_context") or "", p4, cs,
+                             position_lines=rec.get("position_lines") or [])
+    sha = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+    return prompt, sha == p4.get("user_prompt_sha256")
 
 
 # ----------------------------------------------------------------------------
@@ -304,6 +381,65 @@ def selftest():
     rec["quote"]["eps"] = 1.23
     check("NEGATIVE: a tampered record does NOT replay to its fingerprint",
           rebuild_from_record(rec)[1] is False)
+
+    # ---- version 3 (B-2): the P4B1 inputs replay to the P4B1 fingerprint ----
+    vh = [{"date": "2026-11-%02d" % d, "volume": 1000000 + 10000 * d} for d in range(16, 28)]
+    ev = {"date": "2027-01-28", "hour": "amc", "sessions_ahead": 26}
+    ctx_big = _FIX_CTX + "Revenue $2.1M, YoY +626.5%; net loss YoY +12.5%\n"
+    p4cases = [
+        ("held, SEC block with a low-base YoY, dated event", _FIX_QUOTE, _FIX_POS_ONE, _FIX_HEADS,
+         ctx_big, dict(volume_history=vh, event=ev, as_of_et="10:32", calendar_file_date="2026-12-18")),
+        ("scout, no headlines, pre-open clock, 5 sessions of volume, no event", _FIX_QUOTE, None, [],
+         "", dict(volume_history=vh[-5:], event=None, as_of_et="09:15", calendar_file_date=None)),
+        ("ETF held in two accounts, none scheduled", _FIX_ETF, _FIX_POS_MULTI, _FIX_HEADS[:2], _FIX_CTX,
+         dict(volume_history=vh, event={"date": None, "note": "none scheduled"}, as_of_et="10:40",
+              calendar_file_date="2026-12-18")),
+    ]
+    for label, q, pos, heads, ctx, p4in in p4cases:
+        args = dict(quote=q, position=pos, headlines=heads, price_history=_FIX_HIST,
+                    prior_signals=_FIX_PRIOR, extra_context=ctx)
+        before = copy.deepcopy((args, p4in))
+        v2 = prompt_sections(**args)
+        v3 = prompt_sections(**args, p4b1=p4in, prompt_variant="P4B1")
+        check(f"v3 {label}: arguments unchanged by capture", (args, p4in) == before)
+        check(f"v3 {label}: every version-2 field unchanged",
+              all(v3[k] == v2[k] for k in v2 if k != "capture_version")
+              and v3["capture_version"] == 3)
+        sent = _sent_prompt(cs, ticker=q["ticker"], metrics=None, prompt_variant="P4B1",
+                            volume_history=p4in["volume_history"], event=p4in["event"],
+                            as_of_et=p4in["as_of_et"], **args)
+        check(f"v3 {label}: P4B1 fingerprint == the prompt get_signal sends (byte-identical)",
+              hashlib.sha256(sent.encode("utf-8")).hexdigest() == v3["p4b1"]["user_prompt_sha256"]
+              and len(sent) == v3["p4b1"]["user_prompt_chars"])
+        check(f"v3 {label}: sent_prompt_sha256 follows prompt_variant",
+              v3["sent_prompt_sha256"] == v3["p4b1"]["user_prompt_sha256"]
+              and prompt_sections(**args, p4b1=p4in, prompt_variant="A-S1D2-B1-E1")[
+                  "sent_prompt_sha256"] == v2["user_prompt_sha256"])
+        rec = json.loads(json.dumps(dict(v3, headlines=heads, price_history=_FIX_HIST,
+                                         prior_signals=_FIX_PRIOR, extra_context=ctx), default=str))
+        check(f"v3 {label}: the record replays to its P4B1 fingerprint (B-2)",
+              rebuild_from_record_p4b1(rec)[1] == (not v3["position_lines_masked"]))
+        check(f"v3 {label}: the record still replays to its version-2 fingerprint",
+              rebuild_from_record(rec)[1] == (not v3["position_lines_masked"]))
+    rec = json.loads(json.dumps(dict(prompt_sections(_FIX_QUOTE, _FIX_POS_ONE, _FIX_HEADS, _FIX_HIST,
+                                                     _FIX_PRIOR, ctx_big, p4b1=p4cases[0][5],
+                                                     prompt_variant="P4B1"),
+                                     headlines=_FIX_HEADS, price_history=_FIX_HIST,
+                                     prior_signals=_FIX_PRIOR, extra_context=ctx_big)))
+    check("v3: the low-base YoY guard is in the recorded P4B1 prompt (yoy_guarded 1)",
+          rec["p4b1"]["yoy_guarded"] == 1)
+    t = json.loads(json.dumps(rec))
+    t["p4b1"]["volume_history"][-1]["volume"] += 1
+    check("NEGATIVE v3: a record with one session's volume changed does NOT replay", rebuild_from_record_p4b1(t)[1] is False)
+    t = json.loads(json.dumps(rec))
+    t["p4b1"]["as_of_et"] = "10:33"
+    check("NEGATIVE v3: a record with a different capture clock does NOT replay", rebuild_from_record_p4b1(t)[1] is False)
+    t = json.loads(json.dumps(rec))
+    t["p4b1"]["event"]["sessions_ahead"] = 25
+    check("NEGATIVE v3: a record with a different event does NOT replay", rebuild_from_record_p4b1(t)[1] is False)
+    v2rec = json.loads(json.dumps(dict(prompt_sections(_FIX_QUOTE, None, [], [], [], ""), capture_version=2)))
+    check("v3: a version-2 record has no P4B1 replay (None, False), and no prompt_variant",
+          rebuild_from_record_p4b1(v2rec) == (None, False) and "prompt_variant" not in v2rec)
 
     print()
     if fails:

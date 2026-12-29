@@ -30,7 +30,12 @@ Names are NOT printed (the output must stay out of Rob's daily view of
 advice, DP-3C-bh); --names adds them for an analyst review.
 
   python rehearsal_report.py                    # every session with a shadow file
-  python rehearsal_report.py --since 2026-12-14
+  python rehearsal_report.py --since 2026-12-18  # RR-1 as ruled (DP-V41)
+
+F-32 (2026-12-19): a --since readout is written to its own file,
+rehearsal_report_<last>_since<date>.md, so an all-sessions readout can never
+sit where the gate's readout belongs; the all-sessions readout names the
+DP-V41 count and says that its own RR-1 line is not the gate.
   python rehearsal_report.py --selftest
 """
 
@@ -49,6 +54,7 @@ if HERE not in sys.path:
 
 ARM_ORDER = ("LIVE", "RA", "RB")
 RR1_SESSIONS = 10
+RR1_RESTART = dt.date(2026, 12, 18)      # DP-V41: RR-1 counts sessions from here (F-31's fix)
 PRICE_IN, PRICE_OUT = 4.0, 20.0
 
 
@@ -195,7 +201,13 @@ def build(logs_dir, since=None, names=False):
     return dates, complete, summ, rr1, rb_complete_errs, notes
 
 
-def render(dates, complete, summ, rr1, errs, notes, names=False):
+def report_path(last, since=None, out_dir=HERE):
+    """F-32: the readout's file. A --since readout gets its own name."""
+    tail = "_since%s" % since.isoformat() if since else ""
+    return os.path.join(out_dir, "rehearsal_report_%s%s.md" % (last, tail))
+
+
+def render(dates, complete, summ, rr1, errs, notes, names=False, since=None):
     def f(v, spec="{:.1f}"):
         if v is None:
             return "-"
@@ -210,7 +222,13 @@ def render(dates, complete, summ, rr1, errs, notes, names=False):
             len(complete)),
          "",
          "## RR-1 FORMAT (the only gate): **%s** - RB errors in complete sessions: %d" % (rr1, errs),
-         "",
+         ""]
+    if since is None or since < RR1_RESTART:
+        # F-32: an all-sessions (or pre-restart) readout is not the gate under DP-V41.
+        L += ["**Not the gate (DP-V41):** this readout counts sessions before %s. RR-1 counts from %s: "
+              "read it with `python rehearsal_report.py --since %s` (written to its own file)."
+              % (RR1_RESTART, RR1_RESTART, RR1_RESTART), ""]
+    L += [
          "| Metric | LIVE (Sonnet 4.6, live prompt) | RA (Opus 5.5, live prompt) | RB (Opus 5.5, P4B1) |",
          "|---|---:|---:|---:|"]
     rows = [("rows", "{:.0f}"), ("errors", "{:.0f}"), ("BUY%", "{:.1f}"), ("SELL%", "{:.1f}"), ("HOLD%", "{:.1f}"),
@@ -243,9 +261,9 @@ def main(argv=None):
     if not dates:
         print("No shadow_4b_*.jsonl yet. Run shadow_4b.py after the morning run.")
         return 0
-    md = render(dates, complete, summ, rr1, errs, notes, a.names)
+    md = render(dates, complete, summ, rr1, errs, notes, a.names, since=since)
     print(md)
-    out = os.path.join(HERE, "rehearsal_report_%s.md" % dates[-1])
+    out = report_path(dates[-1], since)                      # F-32
     with open(out, "w", encoding="utf-8") as fh:
         fh.write(md)
     print("wrote %s" % out)
@@ -311,6 +329,16 @@ def selftest():
            rr1c == "FAIL" and errsc == 1 and any("format error kept" in n for n in notesc), (rr1c, errsc))
         _, _, _, rr1d, errsd, _ = build(tmp, since=d + dt.timedelta(days=1))
         ok("F-31: --since after the failed session leaves it out of the count", errsd == 0, (rr1d, errsd))
+        # F-32 (2026-12-19): the gate's readout and the all-sessions readout never share a file
+        day = dt.date(2026, 12, 18)
+        ok("F-32: a --since readout gets its own file name",
+           report_path(day, RR1_RESTART, "x") == os.path.join("x", "rehearsal_report_2026-12-18_since2026-12-18.md")
+           and report_path(day, None, "x") == os.path.join("x", "rehearsal_report_2026-12-18.md"))
+        ok("F-32: the all-sessions readout says it is not the gate; the --since readout does not",
+           "Not the gate (DP-V41)" in render(dates, complete, summ, rr1, errs, notes)
+           and "Not the gate" not in render(dates, complete, summ, rr1, errs, notes, since=RR1_RESTART)
+           and "Not the gate" in render(dates, complete, summ, rr1, errs, notes,
+                                        since=RR1_RESTART - dt.timedelta(days=1)))
     w = max(len(n) for n, _, _ in checks)
     for n, p, dtl in checks:
         print("  %s  %-*s  %s" % ("PASS" if p else "FAIL", w, n, dtl))

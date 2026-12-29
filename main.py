@@ -21,9 +21,11 @@
 #
 # USAGE:
 #   python main.py
+#   python main.py --selftest     # offline: no broker, no model, no log file (B-1)
 # =============================================================================
 
 import os
+import sys
 import json
 import logging
 import time
@@ -51,6 +53,11 @@ from blend_engine      import blend_confidence
 import blend_providers  # noqa: F401 — registers the sector + regime blend providers
 
 load_dotenv()
+
+# B-1 (2026-12-19): `python main.py --selftest` must not open today's signals
+# log (the parsers would read a selftest's lines as a run's), so the logging
+# setup below checks this first.
+_SELFTEST = __name__ == "__main__" and "--selftest" in sys.argv[1:]
 
 # Phase 3-C: registering edgar_client is what puts the EDGAR section on the
 # prompt-provider registry. Gated so that run_prompt_context() stays generic —
@@ -116,6 +123,37 @@ EDGAR_ENABLED = os.environ.get("EQUITY_EDGAR", "0") == "1"
 # different measurements, so any lag, damping or episode series spanning it
 # is measuring two things. Same discipline as DP-3C-o.
 PROMPT_VARIANT = "A-S1D2-B1-E1" if EDGAR_ENABLED else "A-S1D2-B1"
+
+# B-1 (Phase 4b pre-registration v1.1 section 4; built 2026-12-19, applied on
+# Rob's go). THE GO-LIVE AND THE STAMP MOVE TOGETHER, for the same reason as
+# EDGAR's flag and stamp above: PROMPT_VARIANT is DERIVED from
+# rulings.PHASE_4B_FROM and is never set by hand.
+#   * While PHASE_4B_FROM is None (dark) it is the era stamp above, byte for
+#     byte, and get_signal is called exactly as before B-1.
+#   * From the ruled session it is "P4B1": get_signal then uses
+#     GENERATORS["P4B1"] (claude-opus-5-5) and the frozen P4B1 system prompt,
+#     and process_ticker passes the three P4B1-only inputs (4b-7's volume
+#     history, 4b-2's event, line 1's as-of clock). They come from the SAME
+#     functions as the rehearsal's RB arm (shadow_4b.volume_history,
+#     calendar_event, as_of_et), so the live P4B1 prompt is the rehearsed
+#     prompt byte for byte (--selftest; and its captured-day check, which
+#     compares each v3 capture with the same day's RB row).
+# The line above stays word for word: edgar_parser_audit reads the era label
+# from it as text.
+P4B1 = "P4B1"
+PRE_4B_VARIANT = PROMPT_VARIANT
+
+
+def live_variant(on_date, phase_4b_from, pre_4b=PRE_4B_VARIANT):
+    """The variant main.py sends on `on_date`: "P4B1" from rulings.PHASE_4B_FROM
+    (inclusive), the pre-4b era stamp before it or while it is None."""
+    if phase_4b_from is not None and on_date >= phase_4b_from:
+        return P4B1
+    return pre_4b
+
+
+from rulings import PHASE_4B_FROM                                    # noqa: E402
+PROMPT_VARIANT = live_variant(datetime.now().date(), PHASE_4B_FROM)
 
 WATCHLIST_SCOUT = [
     "GM",
@@ -272,21 +310,29 @@ NEWS_LIMIT     = 5
 
 # --- Logging Setup ---
 LOG_DIR = "logs"
-os.makedirs(LOG_DIR, exist_ok=True)
 
-log_filename = os.path.join(
-    LOG_DIR,
-    f"signals_{datetime.now().strftime('%Y-%m-%d')}.log"
-)
+if _SELFTEST:
+    # No file handler and no logs folder: a selftest is not a run (B-1).
+    log_filename = None
+    logging.basicConfig(level=logging.WARNING,
+                        format="%(asctime)s | %(levelname)s | %(message)s",
+                        handlers=[logging.StreamHandler()])
+else:
+    os.makedirs(LOG_DIR, exist_ok=True)
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | %(levelname)s | %(message)s",
-    handlers=[
-        logging.FileHandler(log_filename, encoding="utf-8"),
-        logging.StreamHandler()
-    ]
-)
+    log_filename = os.path.join(
+        LOG_DIR,
+        f"signals_{datetime.now().strftime('%Y-%m-%d')}.log"
+    )
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s | %(levelname)s | %(message)s",
+        handlers=[
+            logging.FileHandler(log_filename, encoding="utf-8"),
+            logging.StreamHandler()
+        ]
+    )
 
 log = logging.getLogger(__name__)
 
@@ -315,14 +361,21 @@ _inputs_warned = False
 
 
 def capture_inputs(ticker: str, headlines, price_history, prior_signals,
-                   extra_context, quote, position=None) -> None:
+                   extra_context, quote, position=None, clock=None, p4b1=None,
+                   prompt_variant=None) -> None:
+    # AMENDED 2026-12-19 (B-1/B-2): input_capture version 3. `clock` is the one
+    # datetime the ticker's P4B1 as-of time is built from, so the record's
+    # "time" and the prompt's line 1 cannot disagree; `p4b1` and
+    # `prompt_variant` add version 3's fields. All three are optional: called
+    # without them it writes what it wrote before (with capture_version 3).
     global _inputs_warned
     try:
         import hashlib
         ctx = extra_context or ""
+        clock = clock or datetime.now()
         rec = {
-            "date": datetime.now().strftime("%Y-%m-%d"),
-            "time": datetime.now().strftime("%H:%M:%S"),
+            "date": clock.strftime("%Y-%m-%d"),
+            "time": clock.strftime("%H:%M:%S"),
             "ticker": ticker,
             "headlines": headlines or [],
             "price_history": price_history or [],
@@ -337,7 +390,8 @@ def capture_inputs(ticker: str, headlines, price_history, prior_signals,
         try:
             from input_capture import prompt_sections
             rec.update(prompt_sections(quote, position, headlines, price_history,
-                                       prior_signals, extra_context))
+                                       prior_signals, extra_context, p4b1=p4b1,
+                                       prompt_variant=prompt_variant))
         except Exception as e2:             # noqa: BLE001 - fail-open by design
             rec["prompt_sections_error"] = f"{type(e2).__name__}: {e2}"
         with open(INPUTS_PATH, "a", encoding="utf-8") as fh:
@@ -346,6 +400,96 @@ def capture_inputs(ticker: str, headlines, price_history, prior_signals,
         if not _inputs_warned:
             log.warning(f"input capture skipped ({e}); the run is unaffected.")
             _inputs_warned = True
+
+
+# --- Phase 4b batch 1 inputs (B-1, 2026-12-19) ---
+def p4b1_inputs(ticker: str, clock, sh=None) -> dict:
+    """The three P4B1-only prompt inputs for `ticker` on clock's date, built
+    by the rehearsal's own functions (shadow_4b), so live and rehearsal cannot
+    drift: as_of_et (line 1's clock, CT + 1 h), volume_history (4b-7,
+    completed sessions before the date) and event / calendar_file_date (4b-2,
+    the newest earnings calendar dated before the session). Built on EVERY run,
+    dark too, so input_capture v3 records them; while dark they reach no
+    prompt. FAIL-OPEN: a failed input keeps its 'unavailable' form (the
+    rehearsal's own fallbacks) and is listed in "errors"."""
+    if sh is None:
+        import shadow_4b as sh
+    d = clock.date()
+    out = {"as_of_et": sh.as_of_et({"time": clock.strftime("%H:%M:%S")}),
+           "volume_history": [], "event": None, "calendar_file_date": None, "errors": []}
+    try:
+        out["volume_history"] = sh.volume_history(ticker, d)
+    except Exception as e:                      # noqa: BLE001 - fail-open by design
+        out["errors"].append(f"volume history: {type(e).__name__}: {e}")
+    try:
+        ev, cal = sh.calendar_event(ticker, d)
+        out["event"] = ev
+        out["calendar_file_date"] = cal.isoformat() if cal else None
+    except Exception as e:                      # noqa: BLE001 - fail-open by design
+        out["errors"].append(f"event calendar: {type(e).__name__}: {e}")
+    return out
+
+
+def p4b1_kwargs(variant, p4: dict) -> dict:
+    """The extra get_signal arguments for `variant`: the three P4B1 inputs under
+    "P4B1", nothing otherwise (so a dark run calls get_signal exactly as before)."""
+    if str(variant).upper() != P4B1:
+        return {}
+    p4 = p4 or {}
+    return {"volume_history": p4.get("volume_history") or [], "event": p4.get("event"),
+            "as_of_et": p4.get("as_of_et")}
+
+
+def calendar_status(on_date, roots=None):
+    """4b-2's freshness (B-1; folder review 2026-12-16, A-2). The P4B1 event line
+    reads the newest earnings_calendar_<D'>.json dated BEFORE the session
+    (shadow_4b.calendar_event's rule), written by value.bat step 6. From the
+    go-live a missed value.bat therefore degrades the live prompt, so the run
+    says so. Returns (status, D' or None, prior session): FRESH when D' is the
+    prior session, STALE when older, MISSING when there is none."""
+    import glob
+    import datetime as _dt
+    import trading_calendar as _TC
+    here = os.path.dirname(os.path.abspath(__file__))
+    roots = roots or [here, os.path.join(here, "exhibits", "archive")]
+    best = None
+    for r in roots:
+        for p in glob.glob(os.path.join(r, "earnings_calendar_*.json")):
+            ds = os.path.basename(p)[len("earnings_calendar_"):-len(".json")]
+            try:
+                fd = _dt.date.fromisoformat(ds)
+            except ValueError:
+                continue
+            if fd < on_date and (best is None or fd > best):
+                best = fd
+    prev = _TC.prior_session(on_date)
+    if best is None:
+        return "MISSING", None, prev
+    return ("FRESH" if best >= prev else "STALE"), best, prev
+
+
+def report_p4b1_state(on_date, variant=None, roots=None) -> str:
+    """One run-level line: the variant, and the 4b-2 calendar's freshness.
+    WARNING when P4B1 is live and the calendar is not fresh; INFO otherwise."""
+    variant = variant or PROMPT_VARIANT
+    live = str(variant).upper() == P4B1
+    status, cal, prev = calendar_status(on_date, roots)
+    head = (f"Prompt variant {variant} (Phase 4b batch 1 LIVE from {PHASE_4B_FROM})" if live else
+            f"Prompt variant {variant} (Phase 4b dark: rulings.PHASE_4B_FROM is {PHASE_4B_FROM})")
+    if live and status != "FRESH":
+        msg = (f"{head}. P4B1 EVENT CALENDAR {status}: every name's event line reads "
+               f"earnings_calendar {cal or '(none)'}, not the prior session's ({prev}). "
+               f"value.bat (step 6) did not run for {prev}; run the evening chain tonight.")
+        log.warning(msg)
+    else:
+        msg = (f"{head}. 4b-2 event calendar {status}: the newest earnings_calendar dated "
+               f"before today is {cal or 'none'}, the prior session is {prev}"
+               + ("" if live else " (read by the rehearsal's RB arm)"))
+        log.info(msg)
+    if live and not EDGAR_ENABLED:
+        log.warning("P4B1 is live but EQUITY_EDGAR is not 1: the SEC block the rehearsal "
+                    "carried is missing from every prompt. Set EQUITY_EDGAR=1.")
+    return msg
 
 
 # =============================================================================
@@ -804,11 +948,27 @@ def process_ticker(ticker: str, portfolios: list,
             from edgar_client import last_meta
             edgar_meta = last_meta(ticker)
 
+        # B-1 (2026-12-19): the three P4B1 inputs, on every run (fail-open).
+        # While dark they go to the capture only; under P4B1 to get_signal too.
+        clock = datetime.now()
+        live_4b = str(variants[0]).upper() == P4B1
+        try:
+            p4 = p4b1_inputs(ticker, clock)
+        except Exception as e:                  # noqa: BLE001 - fail-open by design
+            p4 = {"as_of_et": None, "volume_history": [], "event": None,
+                  "calendar_file_date": None, "errors": [f"p4b1_inputs: {e}"]}
+        for err in p4.get("errors", []):
+            (log.warning if live_4b else log.info)(
+                f"{ticker} | P4B1 input unavailable ({err})"
+                + ("" if live_4b else "; dark, no prompt affected"))
+
         # Gap #5 (2026-10-22): record the inputs, fail-open. Same objects the
         # call below receives; nothing is altered. Change D (2026-11-03): the
-        # position block the call below receives is recorded too.
+        # position block the call below receives is recorded too. B-2
+        # (2026-12-19): with the P4B1 inputs and the variant (version 3).
         capture_inputs(ticker, headlines, price_history, prior_signals,
-                       extra_context, quote, position=position_context)
+                       extra_context, quote, position=position_context,
+                       clock=clock, p4b1=p4, prompt_variant=variants[0])
 
         for variant in variants:
             signal = get_signal(
@@ -820,7 +980,8 @@ def process_ticker(ticker: str, portfolios: list,
                 price_history=price_history,
                 prior_signals=prior_signals,
                 prompt_variant=variant,
-                extra_context=extra_context
+                extra_context=extra_context,
+                **p4b1_kwargs(variant, p4)          # B-1: {} unless P4B1
             )
 
             signal["lastPrice"] = quote.get("lastPrice", 0)
@@ -972,6 +1133,12 @@ def run_bot():
     held_count  = sum(1 for t in watchlist if t in all_held)
     scout_count = len(watchlist) - held_count
 
+    # B-1 (2026-12-19): the variant and the 4b-2 calendar's freshness, once.
+    try:
+        report_p4b1_state(datetime.now().date())
+    except Exception as e:                       # never fail the run on a log line
+        log.warning(f"P4B1 state line unavailable: {e}")
+
     log.info("\n" + "#"*60)
     log.info(f"# ANALYZING {len(watchlist)} UNIQUE TICKERS")
     log.info(f"# {held_count} held + {scout_count} scouting")
@@ -1031,8 +1198,252 @@ def run_bot():
 
 
 # =============================================================================
+# SELFTEST (B-1, 2026-12-19)
+# =============================================================================
+
+def _selftest() -> int:
+    """Offline, for selftest.bat: no broker, no model, no signals log, temp
+    files only. The Anthropic client is stubbed and shadow_4b's two network
+    inputs are fixtures. Proves B-1's 'done when' (pre-registration v1.1
+    section 4): the P4B1 prompt main.py builds is byte-identical to the
+    rehearsal's RB prompt, and while dark the prompt sent is unchanged. Each
+    check has a failing case. The last check runs only on the device: on the
+    newest day with both a version-3 capture and a rehearsal file, every
+    name's recorded P4B1 fingerprint must equal that day's RB prompt."""
+    global INPUTS_PATH
+    import copy
+    import datetime as _dt
+    import glob
+    import hashlib
+    import re
+    import tempfile
+    import types
+    import claude_signal as cs
+    import input_capture as ic
+    import shadow_4b as sh
+
+    fails = []
+
+    def chk(label, ok, detail=""):
+        print(f"  [{'PASS' if ok else 'FAIL'}] {label}" + (f"  ({detail})" if detail and not ok else ""))
+        if not ok:
+            fails.append(label)
+
+    def sha(t):
+        return hashlib.sha256(t.encode("utf-8")).hexdigest()
+
+    def sent(variant, kw, args):
+        stub, real = ic._StubClient(), cs.client
+        cs.client = stub
+        try:
+            cs.get_signal(ticker=args["quote"]["ticker"], metrics=None, prompt_variant=variant,
+                          **args, **kw)
+        finally:
+            cs.client = real
+        call = stub.calls[-1]
+        return call["messages"][0]["content"], call
+
+    # ---- 1. the variant follows rulings.PHASE_4B_FROM ----------------------
+    g = _dt.date(2027, 1, 11)
+    chk("variant: dark (PHASE_4B_FROM None) -> the era stamp", live_variant(g, None) == PRE_4B_VARIANT)
+    chk("variant: the session before the go-live -> the era stamp",
+        live_variant(g - _dt.timedelta(days=3), g) == PRE_4B_VARIANT)
+    chk("variant: the go-live session -> P4B1", live_variant(g, g) == P4B1)
+    chk("variant: after the go-live -> P4B1", live_variant(g + _dt.timedelta(days=1), g) == P4B1)
+    if PHASE_4B_FROM is None:
+        chk("variant: today, with the registry as it stands (dark) -> the era stamp, not P4B1",
+            PROMPT_VARIANT == PRE_4B_VARIANT != P4B1, PROMPT_VARIANT)
+    else:
+        chk("variant: today, with the registry as it stands -> derived from PHASE_4B_FROM",
+            PROMPT_VARIANT == live_variant(datetime.now().date(), PHASE_4B_FROM), PROMPT_VARIANT)
+    src = open(os.path.abspath(__file__), encoding="utf-8").read()
+    m = re.search(r'^PROMPT_VARIANT\s*=\s*"([^"]+)"\s+if\s+EDGAR_ENABLED\s+else\s+"([^"]+)"', src, re.M)
+    chk("the era line edgar_parser_audit reads is intact", bool(m) and PRE_4B_VARIANT in m.groups())
+    chk("a selftest opens no signals log (no file handler)",
+        log_filename is None and not any(isinstance(h, logging.FileHandler)
+                                         for h in logging.getLogger().handlers))
+
+    # ---- 2. the 4b-2 calendar's freshness (folder review A-2) -------------
+    logging.disable(logging.CRITICAL)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            root, arch = os.path.join(tmp, "root"), os.path.join(tmp, "archive")
+            os.makedirs(root)
+            os.makedirs(arch)
+            day = _dt.date(2026, 12, 21)                        # Monday; prior session Fri 12-18
+
+            def put(where, ds):
+                with open(os.path.join(where, f"earnings_calendar_{ds}.json"), "w") as fh:
+                    fh.write("[]")
+            chk("calendar: no file -> MISSING", calendar_status(day, [root, arch])[0] == "MISSING")
+            put(arch, "2026-12-16")
+            st = calendar_status(day, [root, arch])
+            chk("calendar: newest 12-16, in the archive -> STALE against Fri 12-18",
+                st == ("STALE", _dt.date(2026, 12, 16), _dt.date(2026, 12, 18)), st)
+            put(root, "2026-12-21")
+            chk("calendar: a file dated the session itself is not used (point in time)",
+                calendar_status(day, [root, arch])[0] == "STALE")
+            put(root, "2026-12-18")
+            chk("calendar: the prior session's file -> FRESH",
+                calendar_status(day, [root, arch])[:2] == ("FRESH", _dt.date(2026, 12, 18)))
+            with open(os.path.join(root, "earnings_calendar_notadate.json"), "w") as fh:
+                fh.write("[]")
+            chk("calendar: a name that is not a date is ignored",
+                calendar_status(day, [root, arch])[0] == "FRESH")
+            os.remove(os.path.join(root, "earnings_calendar_2026-12-18.json"))
+            chk("run line: P4B1 live and a stale calendar -> the EVENT CALENDAR STALE warning",
+                "P4B1 EVENT CALENDAR STALE" in report_p4b1_state(day, P4B1, [root, arch]))
+            chk("run line: dark and a stale calendar -> informational only",
+                "EVENT CALENDAR" not in report_p4b1_state(day, PRE_4B_VARIANT, [root, arch]))
+    finally:
+        logging.disable(logging.NOTSET)
+
+    # ---- 3. the three P4B1 inputs come from shadow_4b's functions ---------
+    vh = [{"date": (_dt.date(2026, 12, 1) + _dt.timedelta(days=i)).isoformat(),
+           "volume": 2000000 + 1000 * i} for i in range(11)]
+    ev = {"date": "2027-01-28", "hour": "amc", "sessions_ahead": 26}
+
+    def stub_sh(v, e):
+        return types.SimpleNamespace(
+            as_of_et=sh.as_of_et, volume_history=lambda t, d: copy.deepcopy(v),
+            calendar_event=lambda t, d: (copy.deepcopy(e), _dt.date(2026, 12, 18) if e else None))
+    clk = datetime(2026, 12, 21, 9, 32, 7)
+    p4 = p4b1_inputs("SPCX", clk, sh=stub_sh(vh, ev))
+    chk("inputs: the as-of clock is the capture clock + 1 h (shadow_4b.as_of_et)", p4["as_of_et"] == "10:32")
+    chk("inputs: volume history, event and calendar date as shadow_4b returns them",
+        p4["volume_history"] == vh and p4["event"] == ev and p4["calendar_file_date"] == "2026-12-18"
+        and p4["errors"] == [])
+
+    def boom(*a, **k):
+        raise ConnectionError("connection reset")
+    bad = p4b1_inputs("SPCX", clk, sh=types.SimpleNamespace(as_of_et=sh.as_of_et, volume_history=boom,
+                                                              calendar_event=boom))
+    chk("inputs: FAIL-OPEN, both network inputs failing -> [] and None, two errors, no exception",
+        bad["volume_history"] == [] and bad["event"] is None and len(bad["errors"]) == 2)
+    chk("kwargs: nothing for the era stamp (a dark run calls get_signal as before)",
+        p4b1_kwargs(PRE_4B_VARIANT, p4) == {})
+    chk("kwargs: the three inputs for P4B1",
+        p4b1_kwargs(P4B1, p4) == {"volume_history": vh, "event": ev, "as_of_et": "10:32"})
+
+    # ---- 4. the 'done when': live P4B1 prompt == the rehearsal's RB prompt -
+    ctx_big = ic._FIX_CTX + "Revenue $2.1M, YoY +626.5%; net loss YoY +12.5%\n"
+    cases = [
+        ("held, SEC block with a low-base YoY, dated event",
+         dict(quote=ic._FIX_QUOTE, position=ic._FIX_POS_ONE, headlines=ic._FIX_HEADS,
+              price_history=ic._FIX_HIST, prior_signals=ic._FIX_PRIOR, extra_context=ctx_big),
+         clk, vh, ev),
+        ("scout, no news, pre-open clock, 4 sessions of volume, not in the calendar",
+         dict(quote=ic._FIX_QUOTE, position=None, headlines=[], price_history=[], prior_signals=[],
+              extra_context=""),
+         datetime(2026, 12, 21, 8, 15, 0), vh[-4:], None),
+        ("ETF, none scheduled",
+         dict(quote=ic._FIX_ETF, position=None, headlines=ic._FIX_HEADS[:2],
+              price_history=ic._FIX_HIST, prior_signals=ic._FIX_PRIOR, extra_context=ic._FIX_CTX),
+         datetime(2026, 12, 21, 9, 40, 59), vh, {"date": None, "note": "none scheduled"}),
+    ]
+    first = {}
+    saved_path = INPUTS_PATH
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            for n, (label, args, ck, vhx, evx) in enumerate(cases):
+                p4x = p4b1_inputs(args["quote"]["ticker"], ck, sh=stub_sh(vhx, evx))
+                before = copy.deepcopy(args)
+                INPUTS_PATH = os.path.join(tmp, f"inputs_case{n}.jsonl")
+                capture_inputs(args["quote"]["ticker"], args["headlines"], args["price_history"],
+                               args["prior_signals"], args["extra_context"], args["quote"],
+                               position=args["position"], clock=ck, p4b1=p4x, prompt_variant=P4B1)
+                with open(INPUTS_PATH, encoding="utf-8") as fh:
+                    rec = [json.loads(x) for x in fh if x.strip()][-1]
+                live_p, call = sent(P4B1, p4b1_kwargs(P4B1, p4x), args)
+                arms = sh.build_prompts(rec, ck.date(), cs, ic, copy.deepcopy(vhx), copy.deepcopy(evx))
+                chk(f"identity, {label}: live P4B1 prompt == the rehearsal's RB prompt, byte for byte",
+                    live_p == arms["RB"][1])
+                chk(f"identity, {label}: the v3 record's P4B1 and sent fingerprints == the prompt sent",
+                    rec.get("capture_version") == 3
+                    and (rec.get("p4b1") or {}).get("user_prompt_sha256") == sha(live_p)
+                    and rec.get("sent_prompt_sha256") == sha(live_p), rec.get("prompt_sections_error"))
+                chk(f"identity, {label}: the record replays to it (rebuild_from_record_p4b1)",
+                    ic.rebuild_from_record_p4b1(rec)[1])
+                chk(f"identity, {label}: claude-opus-5-5 and the frozen P4B1 system prompt",
+                    call["model"] == cs.GENERATORS[cs.P4B1]["model"]
+                    and call["system"] == cs.SYSTEM_PROMPT_P4B1)
+                dark_p, dcall = sent(PRE_4B_VARIANT, p4b1_kwargs(PRE_4B_VARIANT, p4x), args)
+                chk(f"dark, {label}: the prompt sent is the version-2 prompt (its fingerprint)",
+                    sha(dark_p) == rec["user_prompt_sha256"] and "Volume today so far" not in dark_p)
+                chk(f"dark, {label}: the live generator and system prompt, unchanged",
+                    dcall["model"] == cs.GENERATORS["live"]["model"]
+                    and dcall["system"] == cs.build_system_prompt(PRE_4B_VARIANT))
+                chk(f"dark, {label}: the rehearsal's RA arm still reproduces the v3 record",
+                    arms["RA"][2]["fingerprint_ok"] is True)
+                chk(f"{label}: the capture leaves the run's objects unchanged", args == before)
+                if n == 0:
+                    first = dict(args=args, live=live_p, dark=dark_p)
+
+            # NEGATIVE cases: each would make the identity checks above fail.
+            a0 = first["args"]
+            later = p4b1_inputs("SPCX", clk + _dt.timedelta(minutes=1), sh=stub_sh(vh, ev))
+            chk("NEGATIVE: a capture clock one minute later gives a different P4B1 prompt",
+                sent(P4B1, p4b1_kwargs(P4B1, later), a0)[0] != first["live"])
+            vh2 = copy.deepcopy(vh)
+            vh2[-1]["volume"] += 1
+            chk("NEGATIVE: one session's volume changed gives a different P4B1 prompt",
+                sent(P4B1, p4b1_kwargs(P4B1, dict(p4, volume_history=vh2)), a0)[0] != first["live"])
+            chk("NEGATIVE: the dark prompt is not the P4B1 prompt", first["dark"] != first["live"])
+
+            INPUTS_PATH = os.path.join(tmp, "no such folder", "inputs.jsonl")
+            try:
+                capture_inputs("SPCX", [], [], [], "", ic._FIX_QUOTE, clock=clk, p4b1=p4,
+                               prompt_variant=P4B1)
+                ok = not os.path.exists(INPUTS_PATH)
+            except Exception:                                   # noqa: BLE001
+                ok = False
+            chk("capture: FAIL-OPEN on an unwritable path (no exception, no file)", ok)
+        finally:
+            INPUTS_PATH = saved_path
+
+    # ---- 5. on the device: a real captured day against the same day's RB --
+    here = os.path.dirname(os.path.abspath(__file__))
+    checked = False
+    for cp in sorted(glob.glob(os.path.join(here, "logs", "inputs_*.jsonl")), reverse=True):
+        ds = os.path.basename(cp)[len("inputs_"):-len(".jsonl")]
+        shp = os.path.join(here, "logs", f"shadow_4b_{ds}.jsonl")
+        if not os.path.exists(shp):
+            continue
+        with open(cp, encoding="utf-8") as fh:
+            recs = [json.loads(x) for x in fh if x.strip()]
+        v3 = {r.get("ticker"): r for r in recs
+              if r.get("capture_version", 1) >= 3 and isinstance(r.get("p4b1"), dict)
+              and not r.get("position_lines_masked")}
+        if not v3:
+            continue
+        rb = {}
+        with open(shp, encoding="utf-8") as fh:
+            for x in fh:
+                if x.strip():
+                    j = json.loads(x)
+                    if j.get("arm") == "RB" and j.get("user_sha") and j.get("ticker") not in rb:
+                        rb[j["ticker"]] = j["user_sha"]
+        both = sorted(set(v3) & set(rb))
+        same = [t for t in both if v3[t]["p4b1"].get("user_prompt_sha256") == rb[t]]
+        told = [t for t in both if t not in same and v3[t]["p4b1"].get("errors")]
+        chk(f"captured {ds}: {len(same)} of {len(both)} names' live P4B1 prompt == that day's RB prompt"
+            + (f"; {len(told)} differ with a recorded fetch error" if told else ""),
+            len(both) > 0 and len(same) + len(told) == len(both))
+        checked = True
+        break
+    if not checked:
+        print("  [SKIP] no day yet with both a version-3 capture and a rehearsal file; "
+              "the fixture checks above still ran")
+
+    print("  main selftest: %s" % ("ALL PASS" if not fails else "FAIL " + ", ".join(fails)))
+    return 1 if fails else 0
+
+
+# =============================================================================
 # ENTRY POINT
 # =============================================================================
 
 if __name__ == "__main__":
+    if _SELFTEST:
+        sys.exit(_selftest())
     run_bot()

@@ -1581,6 +1581,30 @@
         "source": "h4_dq_threshold.py"
       },
       "pass": false
+    },
+    {
+      "date": "2026-12-22",
+      "detail": {
+        "high": 57.87250384024577,
+        "med": 45.22935779816514,
+        "n": 157,
+        "rate": 44.5859872611465,
+        "recorded_at": "2026-12-22T16:06:55",
+        "source": "h4_dq_threshold.py"
+      },
+      "pass": false
+    },
+    {
+      "date": "2026-12-28",
+      "detail": {
+        "high": 57.80368559608875,
+        "med": 45.28130671506352,
+        "n": 165,
+        "rate": 47.27272727272727,
+        "recorded_at": "2026-12-28T19:26:16",
+        "source": "h4_dq_threshold.py"
+      },
+      "pass": false
     }
   ]
 }

@@ -51,7 +51,11 @@ REM hashes, the live prompt byte for byte, thinking-safe parsing), shadow_4b and
 REM rehearsal_report (the 4b dress rehearsal; stubbed clients, temp files),
 REM p4b_arms (SK-1 and DP-4b-w on synthetic rows) and log_tracker_crosscheck
 REM (the 24/24 cross-check on a synthetic log and workbook).
-for %%T in (episodes advisory_guard trail_basis_audit shadow_damper signal_scan band_price implied_return value_anchor xbrl_sweep edgar_client value_card e4_counter outcome_sanity enter_closes risk_engine run_guard decision_journal prune_signal_state ttm_eps earnings_calendar sec_facts sec_data_audit feed_consistency input_capture exit_read_guard e4_exit_read build_actionable_registry damper_rebase_table corpfin beta_probe cost_of_equity implied_vol event_probe portfolio_risk dpv2_read schwab_client candle_probe claude_signal shadow_4b rehearsal_report p4b_arms log_tracker_crosscheck) do (
+REM AMENDED 2026-12-19 (B-1/B-2): main (the P4B1 wiring: the live P4B1 prompt is
+REM the rehearsal's RB prompt byte for byte, the dark prompt is unchanged, and a
+REM version-3 capture is checked against the same day's RB row once one exists;
+REM it opens no signals log). input_capture is already listed (now version 3).
+for %%T in (episodes advisory_guard trail_basis_audit shadow_damper signal_scan band_price implied_return value_anchor xbrl_sweep edgar_client value_card e4_counter outcome_sanity enter_closes risk_engine run_guard decision_journal prune_signal_state ttm_eps earnings_calendar sec_facts sec_data_audit feed_consistency input_capture exit_read_guard e4_exit_read build_actionable_registry damper_rebase_table corpfin beta_probe cost_of_equity implied_vol event_probe portfolio_risk dpv2_read schwab_client candle_probe claude_signal shadow_4b rehearsal_report p4b_arms log_tracker_crosscheck main) do (
     python %%T.py --selftest >nul 2>&1
     if errorlevel 1 (
         echo   [FAIL] %%T --selftest   detail: python %%T.py --selftest

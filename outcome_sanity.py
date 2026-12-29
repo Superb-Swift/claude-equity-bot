@@ -246,6 +246,16 @@ VERIFIED_REAL_MOVES = {
         "2026-12-18 by the departing-names line. Real move in a MEDIUM-DQ "
         "high-vol name.",
     ),
+    ("CBRS", 3244): (
+        "2026-11-20", "+20d", 141.38,
+        "2026-12-27 (Claude); confirmed by Rob 2026-12-27 20:00 CT, \"Sounds good\", "
+        "in reply to Claude's \"If you confirm 141.38 is right, I'll add row 3244\". "
+        "The same rally Rob verified on 2026-12-18 for row 3214 (11-19 -> 12-18), "
+        "one cohort later: 89.775 -> 141.38 (+57.5%). Corroborated outside Check C: "
+        "an outside quote page shows CBRS closing 142.52 on 2026-12-18, equal to "
+        "row 3214's +20d cell; 141.38 on 12-21 is -0.8% from it. Entered 2026-12-22 "
+        "by the departing-names line. MEDIUM-DQ high-vol name.",
+    ),
 }
 
 # ------------------------------------------------------- Check F allowlist
