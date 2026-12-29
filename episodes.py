@@ -381,7 +381,9 @@ def keep70(rows, cohort_dates, resolved_through=None, dropouts=None):
 #   BACKSTOP      S1: 2027-06-30. If the read set's last +5d session is not
 #                 on or before it -> WITHDRAWN, NOT EXTENDED.
 #   SEGMENTS      a Phase 4b go-live adds a segment here, dated the go-live
-#                 session. The earlier segment ends the session before; each
+#                 session (B-3, 2026-12-27: DERIVED from rulings.PHASE_4B_FROM
+#                 by pr6_segments(), never hand-added, so the arm and the
+#                 variant stamp move together). The earlier segment ends the session before; each
 #                 segment has its own n and a backstop 182 days on. Segments
 #                 are never pooled. A segment closed by a go-live whose every
 #                 eligible episode has resolved without a read set is WITHDRAWN.
@@ -479,9 +481,28 @@ def pit_betas(folder, max_age_days=PR6_BETA_MAX_AGE_DAYS):
     return betas_for
 
 
+def _phase_4b_from():
+    """rulings.PHASE_4B_FROM, or None (no go-live ruled, or no registry)."""
+    try:
+        import rulings
+        return getattr(rulings, "PHASE_4B_FROM", None)
+    except Exception:                                              # noqa: BLE001
+        return None
+
+
 def pr6_segments():
-    """[(label, start, end_exclusive or None, backstop)], oldest first."""
-    segs = sorted(PR6_SEGMENTS, key=lambda s: s[1])
+    """[(label, start, end_exclusive or None, backstop)], oldest first.
+
+    AMENDED 2026-12-27 (B-3, the A5 truncation mechanics): the go-live's
+    segment is DERIVED. When rulings.PHASE_4B_FROM is set and later than every
+    listed segment's start, a segment S<n> opens on it (backstop 182 days on),
+    so the segment before it ends the session before (end exclusive = the
+    go-live). Nothing is pooled: each segment keeps its own n (DP-V9)."""
+    segs = list(PR6_SEGMENTS)
+    g = _phase_4b_from()
+    if g is not None and all(g > s[1] for s in segs):
+        segs.append(("S%d" % (len(segs) + 1), g, None))
+    segs = sorted(segs, key=lambda s: s[1])
     out = []
     for i, (lab, start, backstop) in enumerate(segs):
         end = segs[i + 1][1] if i + 1 < len(segs) else None
@@ -807,6 +828,39 @@ def _pr6_selftest(chk):
         chk("PR-6 a read set resolving after the backstop does not count -> WITHDRAWN",
             late["read"] is None and late["state"] == "WITHDRAWN")
     finally:
+        PR6_SEGMENTS = keep
+    # B-3 (2026-12-27): the go-live's segment is derived from rulings.PHASE_4B_FROM.
+    global _phase_4b_from
+    real_g = _phase_4b_from
+    try:
+        _phase_4b_from = lambda: None                              # noqa: E731
+        chk("B-3 PR-6 dark (PHASE_4B_FROM None): S1 only, open-ended, its 2027-06-30 backstop",
+            pr6_segments() == [("S1", D(2026, 11, 19), None, D(2027, 6, 30))])
+        open_s1 = arm(mk(30, set()), as_of=cal[40], seg="S1")
+        PR6_SEGMENTS = [("S1", cal[0], D(2027, 6, 30))]
+        _phase_4b_from = lambda: cal[30]                           # noqa: E731
+        segs = pr6_segments()
+        chk("B-3 PR-6 a go-live on the registry: S1 ends the session before (end = go-live), "
+            "S2 opens on it with a 182-day backstop",
+            [s[0] for s in segs] == ["S1", "S2"] and segs[0][2] == cal[30]
+            and segs[1][1] == cal[30] and segs[1][2] is None
+            and segs[1][3] == cal[30] + dt.timedelta(days=182))
+        s1 = arm(mk(30, set()), as_of=cal[40], seg="S1")
+        s2 = arm(mk(30, set()), as_of=cal[40], seg="S2")
+        chk("B-3 PR-6 nothing pooled: S1 counts the 15 episodes opening before the go-live, "
+            "S2 the 15 from it, and no episode is in both",
+            s1["n_open"] == 15 and s2["n_open"] == 15
+            and not set(s1["episodes"]) & set(s2["episodes"]))
+        chk("B-3 PR-6 NEGATIVE: without the derived segment S1 would have counted all 30",
+            open_s1["n_open"] == 30)
+        PR6_SEGMENTS = [("S1", cal[0], D(2027, 6, 30)), ("S2", cal[30], None)]
+        chk("B-3 PR-6 a go-live already listed is not added twice",
+            [s[0] for s in pr6_segments()] == ["S1", "S2"])
+        _phase_4b_from = lambda: cal[0]                            # noqa: E731
+        PR6_SEGMENTS = [("S1", cal[0], D(2027, 6, 30))]
+        chk("B-3 PR-6 a go-live not after S1's start adds nothing", len(pr6_segments()) == 1)
+    finally:
+        _phase_4b_from = real_g
         PR6_SEGMENTS = keep
     with tempfile.TemporaryDirectory() as td:
         def put(day, names):

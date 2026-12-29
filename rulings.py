@@ -176,6 +176,8 @@ WATCHLIST_ERA_W3 = dt.date(2026, 11, 23)
 # ruled; then the first P4B1 session (main.PROMPT_VARIANT = "P4B1", generator
 # claude-opus-5-5). p4b_arms.py opens SK-1 and DP-4b-w on this date and never
 # counts an earlier row; PR-1/PR-3/PR-5 end the session before it (DP-3C-bf).
+# AMENDED 2026-12-27: PR-2 ends there too (DP-V43); PR-6 S2 opens on it (DP-V9).
+# Both are derived from this one date (B-3: discovery_scan, episodes).
 PHASE_4B_FROM = None
 
 # ACCOUNT SCOPE (DP-V34, ruled 2026-12-09). From this run date the experiment reads
@@ -1509,7 +1511,10 @@ RULINGS = {
         dp="DP-V29",
         question=("Phase 4b section 0 and the generator: which model carries batch 1, how the "
                   "PR arms are treated at the boundary, and what must pass before the go-live"),
-        status=("RULED (Rob: the model; DELEGATED, Claude, best practice: the rest) - batch 1 goes "
+        status=("AMENDED 2026-12-28 by DP-V44: RR-1 restarts 2026-12-29 and the go-live target moves to "
+                "2027-01-19. "
+                "AMENDED 2026-12-27 by DP-V43: PR-2 truncates the session before the go-live as well. "
+                "RULED (Rob: the model; DELEGATED, Claude, best practice: the rest) - batch 1 goes "
                 "live on claude-opus-5-5 at ONE boundary with the P4B1 prompt; G-1 (PR-1/PR-3/PR-5 "
                 "truncate the session before, DP-3C-bf; PR-6 segment 1 ends, DP-V9); a log-only "
                 "dress rehearsal (shadow_4b.py: RA = Opus 5.5 on the live prompt, RB = Opus 5.5 on "
@@ -1751,7 +1756,9 @@ RULINGS = {
                   "error: Extra data' (SND 12-11 and RTX 12-14, both replays, stop_reason end_turn); the "
                   "same strict parse sits in claude_signal's P4B1 path, so in 4b such a reply would be a "
                   "HOLD at confidence 0"),
-        status=("RULED (Rob, on Claude's recommendation) - fix the defect and restart the count: "
+        status=("AMENDED 2026-12-28 by DP-V44: the one-object recovery could return an object the model "
+                "closed early (F-33); that shape is now repaired or refused, and the count restarts 2026-12-29. "
+                "RULED (Rob, on Claude's recommendation) - fix the defect and restart the count: "
                 "(1) claude_signal.parse_reply_p4b1, used by the P4B1 variant and both rehearsal arms: the "
                 "whole text as before; failing that, EXACTLY ONE top-level JSON object is accepted and a "
                 "parse_note records the text outside it; two or more objects are an error (ambiguous), "
@@ -1791,6 +1798,57 @@ RULINGS = {
               "(as ruled). Ruled before Saturday's catch-up, which stays a confirming read: a 16:10 "
               "price that differs from its settled close reopens this. A defect fix under DP-V40; "
               "applied live under Rob's 12-08 go."),
+    ),
+    "DP-V43": dict(
+        dp="DP-V43",
+        question=("Close-out D-10: does PR-2 (IC(trail_skip, +20d) over HOLD rows) truncate at the "
+                  "Phase 4b go-live with PR-1/PR-3/PR-5 (DP-3C-bf), or keep counting (DP-V29's G-1 list)?"),
+        status=("RULED (Rob, on Claude's recommendation) - PR-2 truncates: its population ends the "
+                "session before rulings.PHASE_4B_FROM; post-go-live rows are reported separately, never "
+                "pooled; short of 125 dates at its read date it reads INSUFFICIENT (DP-3C-bf's bar). "
+                "Amends DP-V29's G-1 list, which was delegated"),
+        open=False, ruled_on=dt.date(2026, 12, 27), effective=dt.date(2026, 12, 27),
+        doc="claude/B3_TruncationMechanics_2026-12-27.md",
+        bar="DP-3C-bf's, unchanged: INSUFFICIENT if short of its dates; no statistic is read for it",
+        note=("Rob, 2026-12-27 20:17 CT, verbatim: 'close PR-2', in reply to Claude's 'Do you want "
+              "PR-2 to end at the go-live as well?'. The ground DP-V29 took for leaving PR-2 open (it "
+              "reads no confidence; the 11-07 draft) was Claude's and has a hole: PR-2's population is "
+              "the HOLD rows, which the generator chooses, and DP-V29 moves the generator to "
+              "claude-opus-5-5 at the same boundary (DP-3C-bg truncates every open arm at a generator "
+              "change; DP-3C-bf's text names PR-1..PR-3). Ruled before the go-live and while PR-2 is "
+              "blind (counts only). Implemented by B-3 (discovery_scan.TRUNCATE_AT_4B), staged "
+              "2026-12-27; the code and this entry go live together."),
+    ),
+    "DP-V44": dict(
+        dp="DP-V44",
+        question=("F-33 (D-11): RR-1 FAILED in the 2026-12-28 readout on two RB replies (UNH, NVDA) that "
+                  "closed the JSON object after 'reasoning' and wrote the remaining fields after the brace; "
+                  "DP-V41's one-object recovery returned the early object and the rehearsal's schema check "
+                  "refused it (data_quality missing). The live P4B1 path has no schema check, so after the "
+                  "go-live such a reply would have been used with its later fields silently dropped"),
+        status=("RULED (Rob, on Claude's recommendation) - option A: (1) claude_signal.parse_reply_p4b1: "
+                "when the one object is followed by text starting with ',', exactly one repair is tried, "
+                "dropping that one stray '}'; accepted only as ONE object with no key given twice, every "
+                "early field unchanged, and no further object or stray field after it; otherwise an error "
+                "('truncated'), never the early object; (2) the live P4B1 path checks the same three fields "
+                "as the rehearsal (signal, confidence, data_quality) and a failing reply is a HOLD at 0 with "
+                "the raw reply kept; the live variant is unchanged; (3) RR-1 restarts at the first session "
+                "rehearsed under the fix (rehearsal_report.RR1_RESTART 2026-12-29); (4) the go-live target "
+                "moves from 2027-01-11 to 2027-01-19, the ruling from 2027-01-08 to 2027-01-15"),
+        open=False, ruled_on=dt.date(2026, 12, 28), effective=dt.date(2026, 12, 28),
+        doc="claude/F33_RR1_EarlyClose_2026-12-28.md",
+        bar="unchanged: RR-1 as pre-registered (10 complete sessions, zero RB format errors), from the restart",
+        note=("Rob, 2026-12-28 10:16 CT, verbatim: 'Yes, your recommendation makes sense', in reply to "
+              "'Do you rule D-11 option A ...?'. Options not taken: B (JSON enforced at the API: a larger, "
+              "untested change to the frozen 4b call), C (loosen RR-1's bar: moves a pre-registered bar "
+              "after failing it), D (no change: RR-1 out of reach). Stated plainly: the repair makes the "
+              "gate easier to pass and was designed after seeing the two failures, as DP-V41 was; it "
+              "repairs syntax only and both repaired replies keep their signal and confidence. Rate before "
+              "it: about 4 such replies in about 334 RB rows [A], so about a 2% chance of 10 clean sessions. "
+              "F-31's 'Extra data' failures (SND 12-11, RTX 12-14) are probably the same shape; their raw "
+              "replies were not kept, so that is [?]. Sessions 12-18, 12-22 and 12-28 stay as recorded "
+              "(RR-2..RR-5 only). Never re-run shadow_4b for a date that already has a file. A defect fix "
+              "under DP-V40; installed with B-3 on Rob's 12-27 and 12-28 go."),
     ),
 }
 

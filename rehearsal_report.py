@@ -30,7 +30,7 @@ Names are NOT printed (the output must stay out of Rob's daily view of
 advice, DP-3C-bh); --names adds them for an analyst review.
 
   python rehearsal_report.py                    # every session with a shadow file
-  python rehearsal_report.py --since 2026-12-18  # RR-1 as ruled (DP-V41)
+  python rehearsal_report.py --since 2026-12-29  # RR-1 as ruled (DP-V44; was 12-18 under DP-V41)
 
 F-32 (2026-12-19): a --since readout is written to its own file,
 rehearsal_report_<last>_since<date>.md, so an all-sessions readout can never
@@ -54,7 +54,10 @@ if HERE not in sys.path:
 
 ARM_ORDER = ("LIVE", "RA", "RB")
 RR1_SESSIONS = 10
-RR1_RESTART = dt.date(2026, 12, 18)      # DP-V41: RR-1 counts sessions from here (F-31's fix)
+# RR-1 counts sessions from here. DP-V41 (F-31's fix) set 2026-12-18; DP-V44
+# (F-33's fix, ruled 2026-12-28) restarts it at the first session rehearsed
+# under the repaired parser, 2026-12-29. Sessions before it stay as recorded.
+RR1_RESTART = dt.date(2026, 12, 29)
 PRICE_IN, PRICE_OUT = 4.0, 20.0
 
 
@@ -224,8 +227,8 @@ def render(dates, complete, summ, rr1, errs, notes, names=False, since=None):
          "## RR-1 FORMAT (the only gate): **%s** - RB errors in complete sessions: %d" % (rr1, errs),
          ""]
     if since is None or since < RR1_RESTART:
-        # F-32: an all-sessions (or pre-restart) readout is not the gate under DP-V41.
-        L += ["**Not the gate (DP-V41):** this readout counts sessions before %s. RR-1 counts from %s: "
+        # F-32: an all-sessions (or pre-restart) readout is not the gate (DP-V41, DP-V44).
+        L += ["**Not the gate (DP-V44):** this readout counts sessions before %s. RR-1 counts from %s: "
               "read it with `python rehearsal_report.py --since %s` (written to its own file)."
               % (RR1_RESTART, RR1_RESTART, RR1_RESTART), ""]
     L += [
@@ -330,12 +333,15 @@ def selftest():
         _, _, _, rr1d, errsd, _ = build(tmp, since=d + dt.timedelta(days=1))
         ok("F-31: --since after the failed session leaves it out of the count", errsd == 0, (rr1d, errsd))
         # F-32 (2026-12-19): the gate's readout and the all-sessions readout never share a file
-        day = dt.date(2026, 12, 18)
+        day = dt.date(2026, 12, 29)
         ok("F-32: a --since readout gets its own file name",
-           report_path(day, RR1_RESTART, "x") == os.path.join("x", "rehearsal_report_2026-12-18_since2026-12-18.md")
-           and report_path(day, None, "x") == os.path.join("x", "rehearsal_report_2026-12-18.md"))
+           report_path(day, RR1_RESTART, "x") == os.path.join("x", "rehearsal_report_2026-12-29_since2026-12-29.md")
+           and report_path(day, None, "x") == os.path.join("x", "rehearsal_report_2026-12-29.md"))
+        ok("DP-V44: RR-1 restarts at 2026-12-29 (F-33's fix); 12-18 is now pre-restart",
+           RR1_RESTART == dt.date(2026, 12, 29)
+           and "Not the gate" in render(dates, complete, summ, rr1, errs, notes, since=dt.date(2026, 12, 18)))
         ok("F-32: the all-sessions readout says it is not the gate; the --since readout does not",
-           "Not the gate (DP-V41)" in render(dates, complete, summ, rr1, errs, notes)
+           "Not the gate (DP-V44)" in render(dates, complete, summ, rr1, errs, notes)
            and "Not the gate" not in render(dates, complete, summ, rr1, errs, notes, since=RR1_RESTART)
            and "Not the gate" in render(dates, complete, summ, rr1, errs, notes,
                                         since=RR1_RESTART - dt.timedelta(days=1)))

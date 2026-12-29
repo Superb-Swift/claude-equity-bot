@@ -515,9 +515,44 @@ def _block_t(values, block=20):
     return (mean(blocks) / (s / math.sqrt(len(blocks))) if s > 0 else float("nan")), len(blocks)
 
 
-def arm_series(rows, arm):
-    """Per-date values for one arm over PROSPECTIVE HOLD rows (resolved only)."""
+# B-3 (2026-12-27): DP-3C-bf TRUNCATE at the Phase 4b go-live
+# (rulings.PHASE_4B_FROM). Each listed arm's population ends the session before
+# the go-live; post-go-live rows are reported separately and never pooled; an
+# arm short of its dates at its read date reads INSUFFICIENT (DP-3C-bf's bar).
+# The list: DP-V29's G-1 (PR-1, PR-3, PR-5), with PR-2 added by DP-V43 (Rob,
+# 2026-12-27, close-out D-10: "close PR-2"). PR-2 reads no confidence, but its
+# population is the HOLD rows, which the generator chooses, and DP-V29 changes
+# the generator at the same boundary (DP-3C-bg truncates every open arm at a
+# generator change; DP-3C-bf's own text names PR-1..PR-3).
+TRUNCATE_AT_4B = ("PR-1", "PR-2", "PR-3", "PR-5")
+_REGISTRY = object()
+
+
+def phase_4b_from():
+    """rulings.PHASE_4B_FROM, or None (no go-live ruled, or no registry)."""
+    try:
+        import rulings
+        return getattr(rulings, "PHASE_4B_FROM", None)
+    except Exception:                                    # noqa: BLE001
+        return None
+
+
+def _session_before(d):
+    try:
+        import trading_calendar as _tc
+        return _tc.prior_session(d)
+    except Exception:                                    # noqa: BLE001
+        return None
+
+
+def arm_series(rows, arm, go_live=_REGISTRY):
+    """Per-date values for one arm over PROSPECTIVE HOLD rows (resolved only).
+    AMENDED 2026-12-27 (B-3): an arm in TRUNCATE_AT_4B counts signal dates
+    before the go-live only (go_live defaults to rulings.PHASE_4B_FROM)."""
     hold = [x for x in rows if x["sig"] == "HOLD" and x["d"] >= PROSPECTIVE_START]
+    g = phase_4b_from() if go_live is _REGISTRY else go_live
+    if g is not None and arm in TRUNCATE_AT_4B:
+        hold = [x for x in hold if x["d"] < g]
     h = ARMS[arm]["h"]
     if arm == "PR-1":
         return ic_series(hold, lambda x: x["dconf"], lambda x: x["rc"][h])
@@ -554,8 +589,13 @@ def arm_verdict(arm, series):
     return v, m, t, tdesc
 
 
-def progress_lines(rows, only=None, record=True):
-    """Counts for each arm; a verdict only at (and recorded from) its read date."""
+def progress_lines(rows, only=None, record=True, readings_path=None):
+    """Counts for each arm; a verdict only at (and recorded from) its read date.
+    AMENDED 2026-12-27 (B-3): a truncated arm (DP-3C-bf) whose population has
+    closed short of its dates reads INSUFFICIENT once the last pre-go-live
+    date's +h close is log-verified (DP-3C-bb), and that reading is recorded.
+    readings_path exists for the selftest only."""
+    rp = {} if readings_path is None else {"path": readings_path}
     try:
         import shadow_damper
         if any("damped" not in x for x in rows):
@@ -568,6 +608,8 @@ def progress_lines(rows, only=None, record=True):
         rulings = None
     out = [f"PROSPECTIVE ARMS (DP-3C-ah) - signal dates from {PROSPECTIVE_START}; "
            f"counts only before each read date"]
+    g = phase_4b_from()                                  # B-3 (2026-12-27)
+    last_in = _session_before(g) if g is not None else None
     pros = [x for x in rows if x["d"] >= PROSPECTIVE_START]
     hold = [x for x in pros if x["sig"] == "HOLD"]
     out.append(f"  prospective sessions {len({x['d'] for x in pros})}   HOLD rows {len(hold)}")
@@ -576,8 +618,14 @@ def progress_lines(rows, only=None, record=True):
             continue
         series = arm_series(rows, arm)
         n = len(series)
-        prior = rulings.readings(arm) if rulings else []
-        if prior:
+        prior = rulings.readings(arm, **rp) if rulings else []
+        cut = g is not None and arm in TRUNCATE_AT_4B
+        if prior and prior[0]["detail"].get("verdict") == "INSUFFICIENT":
+            e = prior[0]
+            out.append(f"  {arm} {cfg['label']:<44} READ {e['date']} (recorded): INSUFFICIENT  "
+                       f"{e['detail'].get('dates')} of {e['detail'].get('need')} dates; "
+                       f"truncated at the {e['detail'].get('truncated_at')} go-live (DP-3C-bf)")
+        elif prior:
             e = prior[0]
             out.append(f"  {arm} {cfg['label']:<44} READ {e['date']} (recorded): "
                        f"{e['detail'].get('verdict')}  mean {e['detail'].get('mean')}  "
@@ -606,9 +654,37 @@ def progress_lines(rows, only=None, record=True):
                 rulings.record_reading(arm, last, v == "POSITIVE",
                                        detail=dict(verdict=v, mean=round(m, 4),
                                                    t=tdesc, dates=n,
-                                                   verified_through=str(res_sess)))
+                                                   verified_through=str(res_sess)), **rp)
+        elif cut and last_in is not None and max(x["d"] for x in rows) >= g:
+            # DP-3C-bf: the population closed at last_in, short of its dates.
+            # Only the count is known; INSUFFICIENT reads no statistic.
+            try:
+                import trading_calendar as _tc
+                res_sess = _tc.shift_sessions(last_in, cfg["h"])
+            except Exception:                            # noqa: BLE001
+                res_sess = None
+            as_of = max(x["d"] for x in rows)
+            ok, _l = (rulings.read_protection([res_sess], as_of) if rulings and res_sess
+                      else (False, res_sess))
+            if not ok:
+                out.append(f"  {arm} {cfg['label']:<44} {n:>4} / {cfg['need']} resolved dates   "
+                           f"[BLIND] [TRUNCATED] closed at {last_in}; resolving through {res_sess}")
+                continue
+            out.append(f"  {arm} {cfg['label']:<44} INSUFFICIENT ({n} of {cfg['need']} dates; "
+                       f"truncated at the {g} go-live, DP-3C-bf)")
+            if record and rulings:
+                rulings.record_reading(arm, last_in, False,
+                                       detail=dict(verdict="INSUFFICIENT", dates=n,
+                                                   need=cfg["need"], truncated_at=str(g),
+                                                   verified_through=str(res_sess)), **rp)
         else:
-            out.append(f"  {arm} {cfg['label']:<44} {n:>4} / {cfg['need']} resolved dates   [BLIND]")
+            out.append(f"  {arm} {cfg['label']:<44} {n:>4} / {cfg['need']} resolved dates   [BLIND]"
+                       + ("  [TRUNCATED]" if cut else ""))
+    if g is not None and (not only or any(a in TRUNCATE_AT_4B for a in only)):
+        post = sum(1 for x in hold if x["d"] >= g)
+        out.append(f"  TRUNCATED (DP-3C-bf) at the Phase 4b go-live {g}: "
+                   f"{', '.join(TRUNCATE_AT_4B)} count signal dates through {last_in}; "
+                   f"{post} post-go-live HOLD rows are reported separately, never pooled.")
     if not only or "PR-4" in only:
         pts = [(x["conf_dev"], x["trail_skip"]) for x in pros
                if x["conf_dev"] is not None and x["trail_skip"] is not None]
@@ -695,11 +771,90 @@ def selftest():
         (ARMS["PR-5"]["start"], dt.date(2026, 10, 23)),
         (_pr5_probe(), True),
     ]
+    checks += _b3_truncation_checks()
     bad = [(i, a, b) for i, (a, b) in enumerate(checks) if a != b]
     for i, a, b in bad:
         print(f"  [FAIL] check {i}: got {a!r} expected {b!r}")
     print(f"selftest: {len(checks) - len(bad)}/{len(checks)} pass")
     return not bad
+
+
+def _b3_truncation_checks():
+    """B-3 (2026-12-27): DP-3C-bf on synthetic HOLD rows across a synthetic
+    go-live. Dates and counts only; no IC is printed. A temp readings file."""
+    import os
+    import random
+    import shutil
+    import tempfile
+    import json
+    rnd = random.Random(7)
+    days = sessions(dt.date(2026, 11, 2), dt.date(2026, 12, 31))[:20]
+    g = days[12]
+    rows = []
+    for d in days:
+        for k in range(10):
+            v = rnd.uniform(-1, 1)
+            rows.append(dict(d=d, sig="HOLD", tk="T%d" % k, dconf=v, damped=50 + 10 * v + rnd.uniform(-1, 1),
+                             conf=50 + 10 * v, conf_dev=v, trail1=rnd.uniform(-.05, .05),
+                             trail_skip=rnd.uniform(-.1, .1),
+                             rc={5: rnd.uniform(-.05, .05), 20: rnd.uniform(-.1, .1)}))
+    D = lambda s: [d for d, _ in s]                                   # noqa: E731
+    out = []
+
+    def chk(name, got, want=True):
+        out.append(((name, got), (name, want)))
+
+    chk("B-3 DP-V43: every DP-3C-ah arm with an outcome is on the list (PR-1, PR-2, PR-3, PR-5)",
+        TRUNCATE_AT_4B == ("PR-1", "PR-2", "PR-3", "PR-5"))
+    for arm in TRUNCATE_AT_4B:
+        full = D(arm_series(rows, arm, go_live=None))
+        cut = D(arm_series(rows, arm, go_live=g))
+        chk(f"B-3 {arm} dark: every resolved date counts", len(full) == 20, True)
+        chk(f"B-3 {arm} go-live: only dates before it (12 of 20), none on or after",
+            cut == [d for d in full if d < g] and len(cut) == 12 and max(cut) == days[11])
+    chk("B-3 NEGATIVE: a go-live after the last row cuts nothing (PR-2 keeps all 20 dates)",
+        D(arm_series(rows, "PR-2", go_live=days[-1] + dt.timedelta(days=1)))
+        == D(arm_series(rows, "PR-2", go_live=None)))
+    global phase_4b_from
+    real = phase_4b_from
+    td = tempfile.mkdtemp(prefix="b3_ds_")
+    rp = os.path.join(td, "readings.json")
+    try:
+        phase_4b_from = lambda: g                                     # noqa: E731
+        chk("B-3 the registry default follows PHASE_4B_FROM",
+            D(arm_series(rows, "PR-1")) == D(arm_series(rows, "PR-1", go_live=g)))
+        early = [x for x in rows if x["d"] <= days[14]]               # +5d of days[11] not verified
+        txt = "\n".join(progress_lines(early, only=("PR-1",), record=True, readings_path=rp))
+        chk("B-3 before the last pre-go-live close is log-verified: BLIND, TRUNCATED, nothing recorded",
+            "[BLIND] [TRUNCATED]" in txt and f"closed at {days[11]}" in txt
+            and "INSUFFICIENT (" not in txt and not os.path.exists(rp))
+        txt = "\n".join(progress_lines(rows, only=("PR-1",), record=True, readings_path=rp))
+        rec = json.load(open(rp, encoding="utf-8")).get("PR-1", [])
+        chk("B-3 closed short (12 of 144) and verified: INSUFFICIENT, recorded once at the last "
+            "pre-go-live date, with no mean or t",
+            "INSUFFICIENT (12 of 144 dates" in txt and len(rec) == 1
+            and rec[0]["detail"]["verdict"] == "INSUFFICIENT" and "mean" not in rec[0]["detail"]
+            and str(days[11]) in json.dumps(rec[0]))
+        chk("B-3 the post-go-live rows are reported separately (80), never pooled",
+            "80 post-go-live HOLD rows are reported separately, never pooled" in txt)
+        txt = "\n".join(progress_lines(rows, only=("PR-1",), record=True, readings_path=rp))
+        chk("B-3 later runs print the record and do not re-record",
+            "(recorded): INSUFFICIENT  12 of 144" in txt
+            and len(json.load(open(rp, encoding="utf-8"))["PR-1"]) == 1)
+        txt = "\n".join(progress_lines(rows, only=("PR-2",), record=True, readings_path=rp))
+        chk("B-3 PR-2 (+20d) on the same rows: TRUNCATED but still BLIND, its last +20d close not "
+            "yet verified; nothing recorded for it",
+            "[BLIND] [TRUNCATED]" in txt and "INSUFFICIENT (" not in txt
+            and "PR-2" not in json.load(open(rp, encoding="utf-8")))
+        phase_4b_from = lambda: None                                  # noqa: E731
+        txt = "\n".join(progress_lines(rows, only=("PR-1",), record=False,
+                                       readings_path=os.path.join(td, "none.json")))
+        chk("B-3 dark (PHASE_4B_FROM None): no TRUNCATED or INSUFFICIENT text",
+            "TRUNCATED" not in txt and "INSUFFICIENT" not in txt and "20 / 144" in txt)
+    finally:
+        phase_4b_from = real
+        shutil.rmtree(td, ignore_errors=True)
+    return out
 
 
 # ----------------------------------------------------------------------------- main

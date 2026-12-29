@@ -1341,6 +1341,34 @@ def selftest():
               (any("recorded, not recomputed" in ln for ln in bl),
                any("hits 30 / 40" in ln for ln in bl),
                len(json.load(open(rp6, encoding="utf-8"))["PR-6"])), (True, True, 1))
+        # B-3 (2026-12-27): a synthetic go-live on the registry. S1 ends the
+        # session before it, S2 opens on it with its own n, and nothing pools.
+        rp6b = os.path.join(tmp, "pr6_readings_b3.json")
+        real_g = _ep._phase_4b_from
+        try:
+            _ep._phase_4b_from = lambda: cal6[60]
+            bl = pr6_block(rows6(40), cal6, cal6[100], betas_for=bet6, readings_path=rp6b)
+            txt = "\n".join(bl)
+            rec = json.load(open(rp6b, encoding="utf-8")) if os.path.exists(rp6b) else {}
+            check("B-3 PR-6 go-live: S1 printed '.. %s (exclusive)', S2 printed 'opening %s on'"
+                  % (cal6[60], cal6[60]),
+                  ("segment S1" in txt and "%s (exclusive)" % cal6[60] in txt,
+                   "segment S2" in txt and "opening %s on" % cal6[60] in txt), (True, True))
+            check("B-3 PR-6 go-live: S1 counts the 30 episodes before it and S2 the 10 from it "
+                  "(never 40 pooled); S1, closed short, is WITHDRAWN and recorded under PR-6 only",
+                  (any("episodes opened 30 " in ln for ln in bl),
+                   any("episodes opened 10 " in ln for ln in bl),
+                   any("episodes opened 40 " in ln for ln in bl),
+                   "WITHDRAWN" in json.dumps(rec.get("PR-6", [])), "PR-6/S2" in rec),
+                  (True, True, False, True, False))
+            _ep._phase_4b_from = lambda: None
+            bl = pr6_block(rows6(40), cal6, cal6[100], betas_for=bet6,
+                           readings_path=os.path.join(tmp, "pr6_readings_dark.json"))
+            check("B-3 PR-6 dark: one segment, all 40 episodes in S1, no S2 line",
+                  (any("episodes opened 40 " in ln for ln in bl), any("segment S2" in ln for ln in bl)),
+                  (True, False))
+        finally:
+            _ep._phase_4b_from = real_g
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("build_actionable_registry selftest (synthetic data only): "

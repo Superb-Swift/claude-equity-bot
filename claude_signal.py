@@ -539,6 +539,28 @@ def _response_text(response):
     return "".join(out)
 
 
+def _p4b1_no_dupes(pairs):
+    """object_pairs_hook for the F-33 repair: a key given twice is refused."""
+    keys = [k for k, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError("duplicate key in a repaired reply")
+    return dict(pairs)
+
+
+def schema_errors_p4b1(sig):
+    """F-33 (DP-V44): the fields a P4B1 reply must carry, the same three that
+    shadow_4b's rehearsal checks (signal, confidence, data_quality). Returns the
+    names that fail; empty means the reply may be used."""
+    bad = []
+    if sig.get("signal") not in ("BUY", "SELL", "HOLD"):
+        bad.append("signal")
+    if not isinstance(sig.get("confidence"), int) or not 0 <= sig["confidence"] <= 100:
+        bad.append("confidence")
+    if sig.get("data_quality") not in ("HIGH", "MEDIUM", "LOW"):
+        bad.append("data_quality")
+    return bad
+
+
 def parse_reply_p4b1(raw_text):
     """F-31 (DP-V41): the P4B1 reply parser. Returns (signal_dict, note).
 
@@ -550,6 +572,15 @@ def parse_reply_p4b1(raw_text):
          EXACTLY ONE object -> accepted, and the note says how many characters
          of text sat outside it; TWO OR MORE -> an error ("ambiguous"), never a
          guess between drafts; NONE -> the original JSONDecodeError.
+      3. F-33 (DP-V44, 2026-12-28): if the one object is followed by text that
+         starts with ',' the object was closed early and its remaining fields
+         sit after the brace (UNH and NVDA, RB 2026-12-28:
+         '..."reasoning":"..."},"bull_case":...,"data_quality":"HIGH",...}').
+         Exactly one repair is tried: drop that one stray '}'. It is accepted
+         only if the result is ONE object with no key given twice, keeping
+         every field of the early object unchanged, with no further object
+         or stray field after it (one repair only). Anything else is an error
+         ("truncated"), never the early object alone and never a guess.
     Raises json.JSONDecodeError on failure, so callers keep their except path."""
     txt = raw_text.replace("```json", "").replace("```", "").strip()
     try:
@@ -567,6 +598,22 @@ def parse_reply_p4b1(raw_text):
             i = txt.find("{", end)
         if len(objs) == 1:
             i, end, obj = objs[0]
+            if txt[end:].lstrip().startswith(","):                  # F-33 (DP-V44)
+                fixed = txt[:end - 1] + txt[end:]
+                try:
+                    full, end2 = json.JSONDecoder(object_pairs_hook=_p4b1_no_dupes).raw_decode(fixed, i)
+                except (json.JSONDecodeError, ValueError):
+                    full, end2 = None, None
+                if (isinstance(full, dict) and len(full) > len(obj)
+                        and all(k in full and full[k] == v for k, v in obj.items())
+                        and "{" not in fixed[end2:]
+                        and not fixed[end2:].lstrip().startswith(",")):
+                    outside = len(fixed[:i].strip()) + len(fixed[end2:].strip())
+                    last = list(obj)[-1] if obj else ""
+                    return full, ("repaired: one stray '}' after the field \"%s\" removed; "
+                                  "%d char(s) of text outside it" % (last, outside))
+                raise json.JSONDecodeError("truncated: one object closed early, with fields after it",
+                                           txt, end)
             outside = len(txt[:i].strip()) + len(txt[end:].strip())
             return obj, "recovered: one JSON object, %d char(s) of text outside it" % outside
         if len(objs) > 1:
@@ -656,6 +703,22 @@ def get_signal(ticker: str, quote: dict, position: dict = None,
             signal, parse_note = parse_reply_p4b1(raw_text)     # F-31 (DP-V41)
             if parse_note:
                 signal["parse_note"] = parse_note
+            bad = schema_errors_p4b1(signal)                    # F-33 (DP-V44)
+            if bad:
+                # A reply missing a required field is never used live: it is a
+                # HOLD at 0 with the raw reply kept, exactly as a parse error.
+                print(f"[claude_signal] P4B1 reply out of schema: {', '.join(bad)}")
+                return {
+                    "ticker"        : ticker,
+                    "signal"        : "HOLD",
+                    "confidence"    : 0,
+                    "reasoning"     : "Signal generation failed — reply out of schema.",
+                    "risk_flags"    : ["parse_error", "schema_error"],
+                    "error"         : "schema: " + ", ".join(bad),
+                    "raw_reply"     : raw_text[:4000],
+                    "prompt_variant": prompt_variant,
+                    **({"parse_note": parse_note} if parse_note else {}),
+                }
         else:
             clean_text = raw_text.replace("```json", "").replace("```", "").strip()
             signal = json.loads(clean_text)
@@ -893,6 +956,56 @@ def _selftest():
             "parse_error" in p_bad.get("risk_flags", []) and p_bad.get("raw_reply", "").startswith('{"ticker"'))
     finally:
         client = real2
+
+    # F-33 (DP-V44): an object closed early, its other fields after the brace
+    early = ('{"ticker":"TST","signal":"BUY","confidence":60,"time_horizon":"MEDIUM",'
+             '"reasoning":"Thesis holds; confidence reset."},"bull_case":"Re-rating.",'
+             '"bear_case":"Cost trend.","risk_flags":["earnings in window"],'
+             '"data_quality":"HIGH","position_note":""}')
+    pr, note = parse_reply_p4b1(early)
+    chk("F-33: closed early -> repaired: all 10 fields, signal and confidence unchanged",
+        len(pr) == 10 and pr.get("signal") == "BUY" and pr.get("confidence") == 60
+        and pr.get("data_quality") == "HIGH" and pr.get("risk_flags") == ["earnings in window"]
+        and (note or "").startswith("repaired: one stray '}' after the field \"reasoning\""), note)
+    pr, note = parse_reply_p4b1(early + "\n\nThat is my answer.")
+    chk("F-33: closed early, prose after -> repaired, the prose counted as outside",
+        pr.get("data_quality") == "HIGH" and "18 char" in (note or ""), note)
+    for bad, label in ((early.replace('"bull_case"', '"signal"', 1), "a key given twice (signal)"),
+                       (early.replace('"data_quality":"HIGH"', '"data_quality":"HIGH"}'), "a second stray brace"),
+                       (early.replace(',"bull_case":"Re-rating.",', ',bull_case Re-rating,'), "orphan text that is not JSON"),
+                       (early + ' {"ticker":"TST","signal":"SELL","confidence":70,"data_quality":"LOW"}',
+                        "a second object after it")):
+        try:
+            got, n2 = parse_reply_p4b1(bad)
+            chk("F-33 NEGATIVE: %s -> an error, never the early object" % label, False, (n2, got.get("signal")))
+        except json.JSONDecodeError as e:
+            chk("F-33 NEGATIVE: %s -> an error (%s)" % (label, e.msg[:42]),
+                "truncated" in e.msg or "ambiguous" in e.msg, e.msg)
+    pr, note = parse_reply_p4b1(ok_json + "\n\nNote: confidence held flat.")
+    chk("F-33: text after the object that does not start with ',' is still 'recovered' (F-31 unchanged)",
+        (note or "").startswith("recovered"))
+    chk("F-33: the schema check names the missing field",
+        schema_errors_p4b1({"signal": "BUY", "confidence": 60}) == ["data_quality"]
+        and schema_errors_p4b1({"signal": "STRONG BUY", "confidence": 101, "data_quality": "OK"})
+        == ["signal", "confidence", "data_quality"] and schema_errors_p4b1(json.loads(ok_json)) == [])
+    real3 = client
+    try:
+        client = _Stub(_R([_K(), _T(early)]))
+        rs = get_signal("TST", q, prompt_variant="P4B1", volume_history=vh)
+        chk("F-33: live P4B1 uses the repaired reply (BUY 60, data quality HIGH, note kept)",
+            rs.get("signal") == "BUY" and rs.get("confidence") == 60 and rs.get("data_quality") == "HIGH"
+            and (rs.get("parse_note") or "").startswith("repaired") and not rs.get("error"), rs.get("error"))
+        client = _Stub(_R([_K(), _T('{"ticker": "TST", "signal": "BUY", "confidence": 60} extra')]))
+        rs = get_signal("TST", q, prompt_variant="P4B1", volume_history=vh)
+        chk("F-33: live P4B1 out of schema (no data_quality) -> HOLD 0, error named, raw kept",
+            rs.get("signal") == "HOLD" and rs.get("confidence") == 0 and rs.get("error") == "schema: data_quality"
+            and "schema_error" in rs.get("risk_flags", []) and rs.get("raw_reply", "").startswith('{"ticker"'), rs)
+        client = _Stub(_R([_K(), _T('{"ticker": "TST", "signal": "BUY", "confidence": 60}')]))
+        lv = get_signal("TST", q, prompt_variant="A-S1D2-B1-E1")
+        chk("F-33: the LIVE variant is unchanged - no schema check, no new fields",
+            lv.get("signal") == "BUY" and "error" not in lv and "parse_note" not in lv)
+    finally:
+        client = real3
 
     # guard edges
     g, n = guard_low_base_yoy("  A  $1  YoY +299.9%\n  B  $1  YoY +300.0%\n  C  $1  YoY -73.7%\n  D  $1  vs $2.0M prior year")

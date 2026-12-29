@@ -256,6 +256,22 @@ VERIFIED_REAL_MOVES = {
         "row 3214's +20d cell; 141.38 on 12-21 is -0.8% from it. Entered 2026-12-22 "
         "by the departing-names line. MEDIUM-DQ high-vol name.",
     ),
+    ("SND", 3753): (
+        "2026-12-16", "+5d", 5.54,
+        "2026-12-28 (Claude); confirmed by Rob 2026-12-28 19:34 CT, \"I confirm SND's "
+        "move\", in reply to Claude's \"Do you confirm SND's moves to 5.54 on 12-23 and "
+        "5.635 on 12-24 are real\". 4.20 -> 5.54 (+31.9%). Corroborated outside Check C: "
+        "the 12-23 close agreed with the 12-28 log's H1 (enter_closes, guarded); outside "
+        "sources show SND 4.47 on 12-18 and 5.13 on 12-21 (+14.77% that day), equal to "
+        "the master's 12-21 cell; the 12-28 scan printed +26.06% trail5d. One quote page "
+        "showed 3.86 'Dec 24' with no year, taken as a 2025 snapshot [?]. MEDIUM-DQ held name.",
+    ),
+    ("SND", 3787): (
+        "2026-12-17", "+5d", 5.635,
+        "2026-12-28 (Claude); confirmed by Rob 2026-12-28 19:34 CT, as row 3753, one "
+        "cohort later: 4.29 -> 5.635 (+31.4%). The 12-24 close agreed with the 12-28 "
+        "log's H1 (log 5.63, its 2dp print). Same corroboration as row 3753.",
+    ),
 }
 
 # ------------------------------------------------------- Check F allowlist
